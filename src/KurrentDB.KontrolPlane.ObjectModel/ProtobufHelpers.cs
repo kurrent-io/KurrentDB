@@ -2,13 +2,15 @@
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
 using System.Net;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using DotNext.Buffers;
 using DotNext.Net;
 using Google.Protobuf;
 
 namespace KurrentDB;
 
-public static class EndPointExtensions {
+public static class ProtobufHelpers {
 	public static ByteString ToByteString(this EndPoint ep) {
 		var writer = new BufferWriterSlim<byte>(stackalloc byte[256]);
 		try {
@@ -19,8 +21,16 @@ public static class EndPointExtensions {
 		}
 	}
 
-	public static EndPoint ToEndPoint(this ByteString bytes) {
-		var reader = new SequenceReader(bytes.Memory);
-		return reader.ReadEndPoint();
+	extension(ByteString bytes)
+	{
+		public EndPoint ToEndPoint() {
+			var reader = new SequenceReader(bytes.Memory);
+			return reader.ReadEndPoint();
+		}
+
+		public UInt128 ToUInt128()
+			=> bytes.Length == Unsafe.SizeOf<UInt128>()
+				? MemoryMarshal.AsRef<UInt128>(bytes.Span)
+				: UInt128.Zero;
 	}
 }

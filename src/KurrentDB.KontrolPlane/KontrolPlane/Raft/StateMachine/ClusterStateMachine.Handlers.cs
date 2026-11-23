@@ -13,7 +13,7 @@ namespace KurrentDB.KontrolPlane.Raft.StateMachine;
 partial class ClusterStateMachine {
 	// When we need to introduce a new log entry type, bump the version to enable Raft rolling updates
 	// See https://dotnet.github.io/dotNext/features/cluster/raft.html#rolling-updates
-	int IStateMachine.Version => 0;
+	int IStateMachine.Version => 1; // 1 - lease log entries
 
 	// Apply log entry from the WAL to the current state
 	private async ValueTask<long> ApplyAsync(LogEntry entry, CancellationToken token) {
@@ -63,6 +63,30 @@ partial class ClusterStateMachine {
 			case LogEntries.BumpEpoch.TypeId:
 				Apply(currentState,
 					await DeserializeAsync<LogEntries.BumpEpoch>(entry, token),
+					in commandInfo,
+					entry.Context as StrongBox<bool>);
+				break;
+			case LogEntries.CreateLease.TypeId:
+				Apply(currentState,
+					await DeserializeAsync<LogEntries.CreateLease>(entry, token),
+					in commandInfo,
+					entry.Context as StrongBox<bool>);
+				break;
+			case LogEntries.DeleteLease.TypeId:
+				Apply(currentState,
+					await DeserializeAsync<LogEntries.DeleteLease>(entry, token),
+					in commandInfo,
+					entry.Context as StrongBox<bool>);
+				break;
+			case LogEntries.AcquireLease.TypeId:
+				Apply(currentState,
+					await DeserializeAsync<LogEntries.AcquireLease>(entry, token),
+					in commandInfo,
+					entry.Context as StrongBox<bool>);
+				break;
+			case LogEntries.ReleaseLease.TypeId:
+				Apply(currentState,
+					await DeserializeAsync<LogEntries.ReleaseLease>(entry, token),
 					in commandInfo,
 					entry.Context as StrongBox<bool>);
 				break;
@@ -153,6 +177,38 @@ partial class ClusterStateMachine {
 		StrongBox<bool>? resultContainer) {
 		var result = currentState.Update(command, in commandInfo);
 
+		resultContainer?.Value = result;
+	}
+
+	private static void Apply(ClusterState currentState,
+		LogEntries.CreateLease command,
+		in CommandInfo commandInfo,
+		StrongBox<bool>? resultContainer) {
+		var result = currentState.Update(command, in commandInfo);
+		resultContainer?.Value = result;
+	}
+
+	private static void Apply(ClusterState currentState,
+		LogEntries.DeleteLease command,
+		in CommandInfo commandInfo,
+		StrongBox<bool>? resultContainer) {
+		var result = currentState.Update(command, in commandInfo);
+		resultContainer?.Value = result;
+	}
+
+	private static void Apply(ClusterState currentState,
+		LogEntries.AcquireLease command,
+		in CommandInfo commandInfo,
+		StrongBox<bool>? resultContainer) {
+		var result = currentState.Update(command, in commandInfo);
+		resultContainer?.Value = result;
+	}
+
+	private static void Apply(ClusterState currentState,
+		LogEntries.ReleaseLease command,
+		in CommandInfo commandInfo,
+		StrongBox<bool>? resultContainer) {
+		var result = currentState.Update(command, in commandInfo);
 		resultContainer?.Value = result;
 	}
 
