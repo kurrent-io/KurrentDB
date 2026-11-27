@@ -24,9 +24,14 @@ internal readonly struct LeaseQuery : IQuery<ValueTuple<string>, PersistentLease
 	};
 }
 
+// Gets the identifiers of the leases that are not released
 [StructLayout(LayoutKind.Auto)]
-internal readonly struct NextLeaseVersionQuery : IQuery<long> {
-	public static ReadOnlySpan<byte> CommandText => "SELECT next_version FROM lease_sequence;"u8;
+internal readonly struct HeldLeasesQuery : IQuery<ValueTuple<long>, string> {
+	public static ReadOnlySpan<byte> CommandText => "SELECT id FROM lease WHERE created_at <> $1;"u8;
 
-	public static long Parse(ref DataChunk.Row row) => row.ReadInt64();
+	public static StatementBindingResult Bind(in ValueTuple<long> args, PreparedStatement source) => new(source) {
+		args.Item1,
+	};
+
+	public static string Parse(ref DataChunk.Row row) => row.ReadString();
 }

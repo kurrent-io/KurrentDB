@@ -11,9 +11,9 @@ internal static class QueryHelpers {
 			=> connection.ExecuteQuery<ValueTuple<string>, PersistentLease, LeaseQuery>(new(leaseId));
 
 		/// <summary>
-		/// Gets the version for a newly created lease, or the version of the released state of the lease that doesn't exist.
+		/// Gets the identifiers of the leases that are not released.
 		/// </summary>
-		public long GetNextLeaseVersion()
-			=> connection.ExecuteQuery<long, NextLeaseVersionQuery>().FirstOrDefault().ValueOrDefault;
+		public QueryResult<ValueTuple<long>, string, HeldLeasesQuery> GetHeldLeases()
+			=> connection.ExecuteQuery<ValueTuple<long>, string, HeldLeasesQuery>(new(PersistentLease.ReleasedLeaseTimestamp));
 	}
 }
