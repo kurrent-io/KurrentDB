@@ -59,6 +59,15 @@ partial class RaftKontrollerTests {
 	}
 
 	[Fact]
+	public async Task RemoveLeaseThatWasNeverAcquired() {
+		const string leaseId = "lease";
+
+		Assert.True(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		Assert.True(await Leases.RemoveAsync(leaseId, TestToken));
+		Assert.False(await Leases.RemoveAsync(leaseId, TestToken));
+	}
+
+	[Fact]
 	public async Task RecreatedLeaseHasGreaterVersion() {
 		const string leaseId = "lease";
 		var owner = Guid.NewGuid();

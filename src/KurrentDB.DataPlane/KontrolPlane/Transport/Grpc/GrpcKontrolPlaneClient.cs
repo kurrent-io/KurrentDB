@@ -101,7 +101,7 @@ public abstract partial class GrpcKontrolPlaneClient : Disposable, IKontrolPlane
 					DatabaseId = databaseId,
 					Epoch = nodeEpoch,
 					Address = nodeAddress.ToByteString(),
-					InstanceId = ByteString.CopyFrom(instanceId.ToByteArray()),
+					InstanceId = instanceId.ToByteString(),
 				}, cancellationToken: token);
 
 				// We've got a response from the leader

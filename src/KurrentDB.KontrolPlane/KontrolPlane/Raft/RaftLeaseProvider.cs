@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using DotNext;
 using DotNext.Net.Cluster.Consensus.Raft;
 using DotNext.Threading.Leases;
 
@@ -55,17 +56,17 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 	private readonly ConcurrentDictionary<string, RenewalStamp> _stamps = new(StringComparer.Ordinal);
 
 	protected override async ValueTask<LeaseState<ReadOnlyMemory<byte>>> GetStateAsync(string leaseId, CancellationToken token) {
-		var ticket = raft.LeadershipTicket;
+		// The state must be observed by the leader only. Otherwise, the stale state of the follower can be reported
+		// to the caller (e.g., the lease that is not yet applied is reported as absent). Moreover, if the state is observed
+		// before the leadership is confirmed, and the transition is attempted after that, the renewal fails
+		// spuriously, because the stamp doesn't belong to the term.
+		if (raft.LeadershipTicket is not { Term: var term })
+			throw new NotLeaderException();
+
 		if (await ReadStateAsync(leaseId, token) is not { } current) {
 			// Deleted lease
 			_stamps.TryRemove(leaseId, out _);
 			return AbsentLease;
-		}
-
-		if (ticket is not { Term: var term }) {
-			// The stamp that is never observed twice. Thus, the lease never expires from the perspective of the follower,
-			// and the transition attempt fails.
-			return current with { RenewalStamp = Guid.NewGuid() };
 		}
 
 		if (TryGetRenewalStamp(leaseId, current.Version, term, out var renewalStamp))
@@ -82,6 +83,14 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		current = actual;
 
 		return current with { RenewalStamp = GetOrCreateRenewalStamp(leaseId, current.Version, term) };
+	}
+
+	// Drops the tracking information of the deleted lease. If the operation that has observed the lease
+	// before the deletion adds the tracking information back, it's replaced on the next observation, because the re-created
+	// lease always has a greater version.
+	internal void Drop(string leaseId) {
+		_stamps.TryRemove(leaseId, out _);
+		Forget(leaseId);
 	}
 
 	private bool TryGetRenewalStamp(string leaseId, long version, long term, out Guid stamp) {

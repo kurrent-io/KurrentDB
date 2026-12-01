@@ -11,12 +11,23 @@ namespace KurrentDB.KontrolPlane.Raft;
 using StateMachine.LogEntries;
 using StateMachine.Queries.Leases;
 
+// Implementation of the leases on top of the Raft-replicated state machine:
+// - All the methods must be called on the Raft leader; otherwise, they throw LeadershipRequiredException.
+// - Creation, deletion, acquisition, release, and renewal with the metadata update are written to the Raft log.
+// - Renewal without the metadata update is not written to the Raft log. It's kept in memory by the leader (see RaftLeaseProvider),
+//   and completes when the next Raft heartbeat round confirms the leadership of the local node. Thus, its latency is up to
+//   the heartbeat period plus the duration of the round.
+// - The minimum TTL is the heartbeat period plus the duration of the round (approximated by ConnectTimeout), otherwise the lease
+//   cannot be renewed. To keep the lease when the Raft leader changes, TTL should be several times larger than the election timeout.
+// - The new leader cannot see the in-memory renewals granted by the previous leader, so it tracks TTL from its own
+//   observation of the lease. As a result, the takeover of the lease that is not released explicitly can be delayed
+//   by up to the full TTL after the leader change.
 partial class RaftKontroller : ILeaseManager {
 	private readonly RaftLeaseProvider _leases;
 
 	ILeaseManager IKontroller.LeaseManager => this;
 
-	async ValueTask<bool> ILeaseManager.TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token) {
+	async ValueTask<bool> ILeaseProvider.TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 		Timeout.Validate(timeToLive);
 
@@ -38,7 +49,7 @@ partial class RaftKontroller : ILeaseManager {
 		}
 	}
 
-	async ValueTask<bool> ILeaseManager.RemoveAsync(string leaseId, CancellationToken token) {
+	async ValueTask<bool> ILeaseProvider.RemoveAsync(string leaseId, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
@@ -47,8 +58,9 @@ partial class RaftKontroller : ILeaseManager {
 				return false;
 
 			// The provider keeps tracking info for the lease until it observes the lease released.
-			// The deleted lease is observed as released, so the tracking info is dropped.
-			await _leases.ObserveAsync(leaseId, tokenSource.Token);
+			// The lease is deleted, so the tracking info can be dropped without the observation.
+			// The result of the deletion doesn't depend on whether the lease was tracked by this node.
+			_leases.Drop(leaseId);
 			return true;
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
@@ -62,7 +74,7 @@ partial class RaftKontroller : ILeaseManager {
 	}
 
 	// Returns default value if the lease doesn't exist or taken by another owner
-	async ValueTask<LeaseInfoWithMetadata?> ILeaseManager.TryAcquireAsync(string leaseId, Guid ownerId, CancellationToken token) {
+	async ValueTask<LeaseInfoWithMetadata?> ILeaseProvider.TryAcquireAsync(string leaseId, Guid ownerId, CancellationToken token) {
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
 			return await _leases.TryAcquireAsync(leaseId, ownerId, tokenSource.Token) is { } result
@@ -80,7 +92,7 @@ partial class RaftKontroller : ILeaseManager {
 		}
 	}
 
-	async ValueTask<LeaseInfo?> ILeaseManager.TryRenewAsync(string leaseId, Guid ownerId, CancellationToken token) {
+	async ValueTask<LeaseInfo?> ILeaseProvider.TryRenewAsync(string leaseId, Guid ownerId, CancellationToken token) {
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
 			return await _leases.TryRenewAsync(leaseId, ownerId, reacquire: false, tokenSource.Token) is { } result
@@ -98,7 +110,7 @@ partial class RaftKontroller : ILeaseManager {
 		}
 	}
 
-	async ValueTask<LeaseInfo?> ILeaseManager.TryRenewAsync(string leaseId, Guid ownerId, ReadOnlyMemory<byte> metadata, CancellationToken token) {
+	async ValueTask<LeaseInfo?> ILeaseProvider.TryRenewAsync(string leaseId, Guid ownerId, ReadOnlyMemory<byte> metadata, CancellationToken token) {
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
 			return await _leases.TryRenewAsync(leaseId, ownerId, reacquire: false, metadata, ReplaceMetadata, tokenSource.Token) is { } result
@@ -121,7 +133,7 @@ partial class RaftKontroller : ILeaseManager {
 			=> ValueTask.FromResult(newMetadata);
 	}
 
-	async ValueTask<bool> ILeaseManager.TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token) {
+	async ValueTask<bool> ILeaseProvider.TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token) {
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
 			return await _leases.ReleaseAsync(leaseId, ownerId, tokenSource.Token) is not null;
