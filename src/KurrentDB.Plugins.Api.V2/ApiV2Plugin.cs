@@ -11,6 +11,7 @@ using KurrentDB.Api.Infrastructure.DependencyInjection;
 using KurrentDB.Api.Infrastructure.Grpc;
 using KurrentDB.Api.Infrastructure.Grpc.Validation;
 using KurrentDB.Api.Modules.Indexes;
+using KurrentDB.Api.Modules.Leases;
 using KurrentDB.Api.Streams.Validators;
 using KurrentDB.Core;
 using Microsoft.AspNetCore.Builder;
@@ -33,7 +34,8 @@ public class ApiV2Plugin() : SubsystemsPlugin("APIV2") {
             .AddGrpc(options => options.Interceptors.Add<ServerShuttingDownInterceptor>())
             .AddJsonTranscoding(options => {
                 options.TypeRegistry = TypeRegistry.FromFiles(
-                    KurrentDB.Protocol.V2.Indexes.Errors.ErrorsReflection.Descriptor,
+                    Protocol.V2.Indexes.Errors.ErrorsReflection.Descriptor,
+                    Protocol.V2.Leases.Errors.ErrorsReflection.Descriptor,
                     ErrorsReflection.Descriptor,
                     RpcReflection.Descriptor,
                     BadRequest.Descriptor.File,
@@ -46,6 +48,8 @@ public class ApiV2Plugin() : SubsystemsPlugin("APIV2") {
             })
             .WithRequestValidation(x => x.ExceptionFactory = ApiErrors.InvalidRequest)
             .WithGrpcService<IndexesService>()
+            // Always registered: the service reports that the leases are not supported if the node is not a Data Plane node
+            .WithGrpcService<LeasesService>()
             .WithGrpcService<StreamsService>(
                 validation => validation
                     .WithValidator<AppendRequestValidator>()
@@ -71,6 +75,8 @@ public class ApiV2Plugin() : SubsystemsPlugin("APIV2") {
             endpoints.MapGrpcService<IndexesService>()
                 .EnableGrpcWeb();
             endpoints.MapGrpcService<StreamsService>()
+                .EnableGrpcWeb();
+            endpoints.MapGrpcService<LeasesService>()
                 .EnableGrpcWeb();
         });
 	}
