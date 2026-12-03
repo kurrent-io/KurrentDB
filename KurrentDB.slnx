@@ -68,6 +68,7 @@
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".github/CODEOWNERS" />
+    <File Path="CLAUDE.md" />
     <File Path="Dockerfile" />
     <File Path="qodana.yaml" />
     <File Path="src/.editorconfig" />

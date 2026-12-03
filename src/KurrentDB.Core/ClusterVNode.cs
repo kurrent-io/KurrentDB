@@ -1778,6 +1778,13 @@ public class ClusterVNode<TStreamId> :
 			};
 		}
 
+		if (_kontroller is not null || _databaseManager is not null) {
+			var kontrolPlaneLifetime = new KontrolPlaneLifetimeService(_mainQueue, _databaseManager, _kontroller);
+			_mainBus.Subscribe<SystemMessage.SystemInit>(kontrolPlaneLifetime);
+			_mainBus.Subscribe<SystemMessage.BecomeShuttingDown>(kontrolPlaneLifetime);
+		}
+
+		// misc
 		var clusterStateChangeListener = new ClusterMultipleVersionsLogger();
 		_mainBus.Subscribe<GossipMessage.GossipUpdated>(clusterStateChangeListener);
 
@@ -2027,15 +2034,6 @@ public class ClusterVNode<TStreamId> :
 		if (Interlocked.Exchange(ref _stopCalled, 1) == 1) {
 			Log.Warning("Stop was already called.");
 			return;
-		}
-
-		if (_databaseManager is not null) {
-			await _databaseManager.StopAsync(cancellationToken);
-		}
-
-		if (_kontroller is not null) {
-			await _kontroller.StopAsync(cancellationToken);
-			await _kontroller.DisposeAsync();
 		}
 
 		_mainQueue.Publish(new ClientMessage.RequestShutdown(false, true));
