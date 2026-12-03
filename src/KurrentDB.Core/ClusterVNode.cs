@@ -16,6 +16,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using DotNext;
+using DotNext.Diagnostics;
 using DotNext.Net.Security;
 using EventStore.Core.Cluster;
 using EventStore.Plugins.Authentication;
@@ -201,6 +202,9 @@ public class ClusterVNode<TStreamId> :
 	private readonly ITimeProvider _timeProvider;
 	private readonly IReadOnlyList<ISubsystem> _subsystems;
 	private readonly TaskCompletionSource<bool> _shutdownSource = new();
+
+	// Completed on the main queue, so the continuation must not run there
+	private readonly TaskCompletionSource _shuttingDownSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	private readonly IAuthenticationProvider _authenticationProvider;
 	private readonly IAuthorizationProvider _authorizationProvider;
 	private readonly IReadIndex<TStreamId> _readIndex;
@@ -2001,19 +2005,27 @@ public class ClusterVNode<TStreamId> :
 			return;
 		}
 
-		if (_databaseManager is not null) {
-			await _databaseManager.StopAsync(cancellationToken);
-		}
-
-		if (_kontroller is not null) {
-			await _kontroller.StopAsync(cancellationToken);
-			await _kontroller.DisposeAsync();
-		}
+		var shutdownTimeout = timeout ?? ShutdownTimeout;
+		var shutdownStarted = new Timestamp();
 
 		_mainQueue.Publish(new ClientMessage.RequestShutdown(false, true));
 
 		try {
-			await _shutdownSource.Task.WaitAsync(timeout ?? ShutdownTimeout, cancellationToken);
+			if (_databaseManager is not null || _kontroller is not null) {
+				try {
+					// The peripheral components (e.g., connectors) can write while shutting down, so the node must remain
+					// the leader until they are done. Stopping the Data Plane freezes the node, and the writes
+					// to the frozen node are never completed. The core shutdown begins with BecomeShuttingDown,
+					// after the peripheral components are done.
+					await _shuttingDownSource.Task.WaitAsync(shutdownTimeout, cancellationToken);
+				} finally {
+					await StopKontrolPlaneAsync(cancellationToken);
+				}
+			}
+
+			var remainingTimeout = shutdownTimeout - shutdownStarted.Elapsed;
+			await _shutdownSource.Task.WaitAsync(remainingTimeout > TimeSpan.Zero ? remainingTimeout : TimeSpan.Zero,
+				cancellationToken);
 		} catch (Exception) {
 			Log.Error("Graceful shutdown not complete. Forcing shutdown now.");
 			throw;
@@ -2022,7 +2034,23 @@ public class ClusterVNode<TStreamId> :
 		}
 	}
 
+	// Stops the Data Plane and the Kontrol Plane of this node. It's called after the core shutdown begins,
+	// so freezing the node doesn't block the shutdown of the peripheral components.
+	private async ValueTask StopKontrolPlaneAsync(CancellationToken token) {
+		if (_databaseManager is not null) {
+			await _databaseManager.StopAsync(token);
+		}
+
+		if (_kontroller is not null) {
+			await _kontroller.StopAsync(token);
+			await _kontroller.DisposeAsync();
+		}
+	}
+
 	public async ValueTask HandleAsync(SystemMessage.BecomeShuttingDown message, CancellationToken token) {
+		// StopAsync waits for this signal outside the main queue
+		_shuttingDownSource.TrySetResult();
+
 		Log.Information("========== [{httpEndPoint}] IS SHUTTING DOWN SUBSYSTEMS...", NodeInfo.HttpEndPoint);
 
 		_reloadConfigSignalRegistration?.Dispose();
