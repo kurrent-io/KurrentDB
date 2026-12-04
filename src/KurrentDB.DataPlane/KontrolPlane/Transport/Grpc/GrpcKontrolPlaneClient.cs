@@ -126,7 +126,7 @@ public abstract partial class GrpcKontrolPlaneClient : Disposable, IKontrolPlane
 	private async ValueTask<TResponse> InvokeOnLeaderAsync<TRequest, TResponse>(TRequest request,
 		Func<Kontroller.KontrollerClient, TRequest, CancellationToken, AsyncUnaryCall<TResponse>> call,
 		CancellationToken token)
-		where TResponse : IRedirectableResponse {
+		where TResponse : class, IRedirectableResponse {
 		for (var currentAddress = CurrentAddress;; token.ThrowIfCancellationRequested()) {
 			var entry = GetOrCreateClient(currentAddress);
 
