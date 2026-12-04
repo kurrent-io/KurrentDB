@@ -54,8 +54,8 @@ public abstract partial class GrpcKontrolPlaneClient : Disposable, IKontrolPlane
 					var response = call.ResponseStream.Current;
 
 					// KPlane informed us about a new KPlane leader, switch to it
-					if (!response.KontrollerLeader.IsEmpty) {
-						currentAddress = response.KontrollerLeader.ToEndPoint();
+					if (response.KontrollerLeader is { IsEmpty: false } address) {
+						currentAddress = address.ToEndPoint();
 						redirected = true;
 					}
 
@@ -100,7 +100,6 @@ public abstract partial class GrpcKontrolPlaneClient : Disposable, IKontrolPlane
 				InstanceId = instanceId.ToByteString(),
 			},
 			static (client, request, token) => client.RenewLeaderAppointmentAsync(request, cancellationToken: token),
-			static response => response.KontrollerLeader,
 			token);
 
 		return response.Success;
@@ -117,7 +116,6 @@ public abstract partial class GrpcKontrolPlaneClient : Disposable, IKontrolPlane
 		var response = await InvokeOnLeaderAsync(
 			request,
 			static (client, request, token) => client.ResignLeaderAsync(request, cancellationToken: token),
-			static response => response.KontrollerLeader,
 			token);
 
 		return response.Successful;
@@ -127,8 +125,8 @@ public abstract partial class GrpcKontrolPlaneClient : Disposable, IKontrolPlane
 	// reported in the response. If the node is unavailable, tries the next known node.
 	private async ValueTask<TResponse> InvokeOnLeaderAsync<TRequest, TResponse>(TRequest request,
 		Func<Kontroller.KontrollerClient, TRequest, CancellationToken, AsyncUnaryCall<TResponse>> call,
-		Func<TResponse, ByteString> leaderAddress,
-		CancellationToken token) {
+		CancellationToken token)
+		where TResponse : IRedirectableResponse {
 		for (var currentAddress = CurrentAddress;; token.ThrowIfCancellationRequested()) {
 			var entry = GetOrCreateClient(currentAddress);
 
@@ -136,7 +134,7 @@ public abstract partial class GrpcKontrolPlaneClient : Disposable, IKontrolPlane
 				var response = await call(entry.Client, request, token);
 
 				// We've got a response from the leader
-				if (leaderAddress(response) is not { IsEmpty: false } address)
+				if (response.KontrollerLeader is not { IsEmpty: false } address)
 					return response;
 
 				// Otherwise, change the address and try again

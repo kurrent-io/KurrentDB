@@ -24,7 +24,6 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		var response = await InvokeOnLeaderAsync(
 			new AddLeaseRequest { LeaseId = leaseId, TimeToLive = timeToLive.Ticks, Metadata = UnsafeByteOperations.UnsafeWrap(metadata) },
 			static (client, request, token) => client.AddLeaseAsync(request, cancellationToken: token),
-			static response => response.KontrollerLeader,
 			token);
 
 		return response.Success;
@@ -36,7 +35,6 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		var response = await InvokeOnLeaderAsync(
 			new RemoveLeaseRequest { LeaseId = leaseId },
 			static (client, request, token) => client.RemoveLeaseAsync(request, cancellationToken: token),
-			static response => response.KontrollerLeader,
 			token);
 
 		return response.Success;
@@ -48,7 +46,6 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		var response = await InvokeOnLeaderAsync(
 			new AcquireLeaseRequest { LeaseId = leaseId, OwnerId = ownerId.ToByteString() },
 			static (client, request, token) => client.AcquireLeaseAsync(request, cancellationToken: token),
-			static response => response.KontrollerLeader,
 			token);
 
 		return response.ToEntity();
@@ -66,7 +63,6 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		var response = await InvokeOnLeaderAsync(
 			request,
 			static (client, request, token) => client.RenewLeaseAsync(request, cancellationToken: token),
-			static response => response.KontrollerLeader,
 			token);
 
 		return response.Lease?.ToEntity();
@@ -78,7 +74,6 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		var response = await InvokeOnLeaderAsync(
 			new ReleaseLeaseRequest { LeaseId = leaseId, OwnerId = ownerId.ToByteString() },
 			static (client, request, token) => client.ReleaseLeaseAsync(request, cancellationToken: token),
-			static response => response.KontrollerLeader,
 			token);
 
 		return response.Success;
