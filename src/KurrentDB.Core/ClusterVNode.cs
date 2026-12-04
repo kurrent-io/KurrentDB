@@ -72,6 +72,7 @@ using KurrentDB.Core.Services.VNode;
 using KurrentDB.Core.Settings;
 using KurrentDB.Core.Synchronization;
 using KurrentDB.Core.Telemetry;
+using KurrentDB.Core.Time;
 using KurrentDB.Core.TransactionLog.Checkpoint;
 using KurrentDB.Core.TransactionLog.Chunks;
 using KurrentDB.Core.TransactionLog.Chunks.TFChunk;
@@ -2037,10 +2038,16 @@ public class ClusterVNode<TStreamId> :
 
 		_mainQueue.Publish(new ClientMessage.RequestShutdown(false, true));
 
+		var waitingSince = Instant.Now;
 		try {
 			await _shutdownSource.Task.WaitAsync(timeout ?? ShutdownTimeout, cancellationToken);
-		} catch (Exception) {
-			Log.Error("Graceful shutdown not complete. Forcing shutdown now.");
+		} catch (TimeoutException) {
+			Log.Error("Graceful shutdown timed out after {WaitedMs} ms",
+				Instant.Now.ElapsedTimeSince(waitingSince).TotalMilliseconds);
+			throw;
+		} catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+			Log.Error("Waiting for graceful shutdown was cancelled after waiting {WaitedMs} ms. The host's shutdown timeout likely expired.",
+				Instant.Now.ElapsedTimeSince(waitingSince).TotalMilliseconds);
 			throw;
 		} finally {
 			_switchChunksLock?.Dispose();

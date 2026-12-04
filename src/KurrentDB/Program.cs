@@ -2,6 +2,7 @@
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using KurrentDB;
@@ -97,6 +98,10 @@ try {
 		exitCodeSource.SetResult(code);
 	});
 
+	using var sigterm = LogStopSignal(PosixSignal.SIGTERM);
+	using var sigint = LogStopSignal(PosixSignal.SIGINT);
+	using var sigquit = LogStopSignal(PosixSignal.SIGQUIT);
+
 	options = options.RegisterNonTrimmablePlugins();
 	var hostedService = new ClusterVNodeHostedService(options, certificateProvider, configuration);
 	await Run(hostedService);
@@ -164,6 +169,10 @@ try {
 } finally {
 	await Log.CloseAndFlushAsync();
 }
+
+static PosixSignalRegistration LogStopSignal(PosixSignal signal) =>
+	PosixSignalRegistration.Create(signal, c =>
+		Log.Information("Stopping the node since {Signal} has been received.", c.Signal));
 
 void ConfigureThreadPool() {
 	ThreadPool.GetMinThreads(out var minWorkerThreads1, out var minCompletionPortThreads1);
