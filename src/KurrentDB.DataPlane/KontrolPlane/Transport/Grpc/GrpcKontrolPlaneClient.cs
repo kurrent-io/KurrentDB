@@ -92,53 +92,58 @@ public abstract partial class GrpcKontrolPlaneClient : Disposable, IKontrolPlane
 
 	/// <inheritdoc cref="IKontrolPlane.RenewLeaderAppointmentAsync"/>
 	public async Task<bool> RenewLeaderAppointmentAsync(string databaseId, EndPoint nodeAddress, ulong nodeEpoch, Guid instanceId, CancellationToken token = default) {
-		// Loop is needed to reach the KPlane leader
-		for (var currentAddress = CurrentAddress;; token.ThrowIfCancellationRequested()) {
-			var entry = GetOrCreateClient(currentAddress);
+		var response = await InvokeOnLeaderAsync(
+			new RenewLeaderAppointmentRequest {
+				DatabaseId = databaseId,
+				Epoch = nodeEpoch,
+				Address = nodeAddress.ToByteString(),
+				InstanceId = instanceId.ToByteString(),
+			},
+			static (client, request, token) => client.RenewLeaderAppointmentAsync(request, cancellationToken: token),
+			static response => response.KontrollerLeader,
+			token);
 
-			try {
-				var response = await entry.Client.RenewLeaderAppointmentAsync(new() {
-					DatabaseId = databaseId,
-					Epoch = nodeEpoch,
-					Address = nodeAddress.ToByteString(),
-					InstanceId = instanceId.ToByteString(),
-				}, cancellationToken: token);
-
-				// We've got a response from the leader
-				if (response.KontrollerLeader.IsEmpty)
-					return response.Success;
-
-				// Otherwise, change the address and try again
-				currentAddress = MarkAsUnavailable(currentAddress, response.KontrollerLeader.ToEndPoint());
-			} catch (RpcException) {
-				currentAddress = MarkAsUnavailable(currentAddress, newAddress: null);
-			} finally {
-				entry.Release();
-			}
-		}
+		return response.Success;
 	}
 
 	public async Task<bool> ResignLeaderAsync(string databaseId, ulong? epoch, CancellationToken token = default) {
-		// Loop is needed to reach the KPlane leader
+		var request = new ResignRequest { DatabaseId = databaseId };
+		if (epoch.HasValue) {
+			request.Epoch = epoch.GetValueOrDefault();
+		} else {
+			request.ClearEpoch();
+		}
+
+		var response = await InvokeOnLeaderAsync(
+			request,
+			static (client, request, token) => client.ResignLeaderAsync(request, cancellationToken: token),
+			static response => response.KontrollerLeader,
+			token);
+
+		return response.Successful;
+	}
+
+	// Sends the request to the KPlane leader. If the current node is not the leader, it redirects the request to the leader
+	// reported in the response. If the node is unavailable, tries the next known node.
+	private async ValueTask<TResponse> InvokeOnLeaderAsync<TRequest, TResponse>(TRequest request,
+		Func<Kontroller.KontrollerClient, TRequest, CancellationToken, AsyncUnaryCall<TResponse>> call,
+		Func<TResponse, ByteString> leaderAddress,
+		CancellationToken token) {
 		for (var currentAddress = CurrentAddress;; token.ThrowIfCancellationRequested()) {
 			var entry = GetOrCreateClient(currentAddress);
 
 			try {
-				var request = new ResignRequest() { DatabaseId = databaseId };
-				if (epoch.HasValue) {
-					request.Epoch = epoch.GetValueOrDefault();
-				} else {
-					request.ClearEpoch();
-				}
-
-				var response = await entry.Client.ResignLeaderAsync(request, cancellationToken: token);
+				var response = await call(entry.Client, request, token);
 
 				// We've got a response from the leader
-				if (response.KontrollerLeader.IsEmpty)
-					return response.Successful;
+				if (leaderAddress(response) is not { IsEmpty: false } address)
+					return response;
 
 				// Otherwise, change the address and try again
-				currentAddress = MarkAsUnavailable(currentAddress, response.KontrollerLeader.ToEndPoint());
+				currentAddress = MarkAsUnavailable(currentAddress, address.ToEndPoint());
+			} catch (RpcException e) when (e.StatusCode is StatusCode.InvalidArgument) {
+				// retry doesn't help
+				throw new ArgumentException(e.Status.Detail, e);
 			} catch (RpcException) {
 				currentAddress = MarkAsUnavailable(currentAddress, newAddress: null);
 			} finally {

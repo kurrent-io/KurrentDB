@@ -2,7 +2,6 @@
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
 using Google.Protobuf;
-using Grpc.Core;
 
 namespace KurrentDB.KontrolPlane.Transport.Grpc;
 
@@ -83,35 +82,5 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 			token);
 
 		return response.Success;
-	}
-
-	// Sends the request to the KPlane leader. If the current node is not the leader, it redirects the request to the leader
-	// reported in the response. If the node is unavailable, tries the next known node.
-	private async ValueTask<TResponse> InvokeOnLeaderAsync<TRequest, TResponse>(TRequest request,
-		Func<Kontroller.KontrollerClient, TRequest, CancellationToken, AsyncUnaryCall<TResponse>> call,
-		Func<TResponse, ByteString> leaderAddress,
-		CancellationToken token) {
-		for (var currentAddress = CurrentAddress;; token.ThrowIfCancellationRequested()) {
-			var entry = GetOrCreateClient(currentAddress);
-
-			try {
-				var response = await call(entry.Client, request, token);
-
-				// We've got a response from the leader
-				if (leaderAddress(response) is { IsEmpty: false } address) {
-					// Otherwise, change the address and try again
-					currentAddress = MarkAsUnavailable(currentAddress, address.ToEndPoint());
-				} else {
-					return response;
-				}
-			} catch (RpcException e) when (e.StatusCode is StatusCode.InvalidArgument) {
-				// retry doesn't help
-				throw new ArgumentException(e.Status.Detail, e);
-			} catch (RpcException) {
-				currentAddress = MarkAsUnavailable(currentAddress, newAddress: null);
-			} finally {
-				entry.Release();
-			}
-		}
 	}
 }
