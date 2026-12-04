@@ -40,7 +40,7 @@ public static class ProtobufHelpers {
 
 		public UInt128 ToUInt128()
 			=> bytes.Length == Unsafe.SizeOf<UInt128>()
-				? MemoryMarshal.AsRef<UInt128>(bytes.Span)
+				? MemoryMarshal.Read<UInt128>(bytes.Span)
 				: UInt128.Zero;
 
 		public Guid ToGuid() => new(bytes.Span);
