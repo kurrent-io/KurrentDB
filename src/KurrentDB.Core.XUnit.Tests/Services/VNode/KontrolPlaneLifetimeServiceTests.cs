@@ -28,8 +28,13 @@ public class KontrolPlaneLifetimeServiceTests {
 		}, kontroller: null);
 
 	[Fact]
-	public async Task reports_itself_initialized_so_the_shutdown_waits_for_it() {
-		CreateSut().Handle(new SystemMessage.SystemInit());
+	public async Task reports_itself_initialized_as_it_starts_so_the_shutdown_waits_for_it() {
+		var sut = new KontrolPlaneLifetimeService(
+			new EnvelopePublisher(new ChannelEnvelope(_published)),
+			databaseManager: null,
+			kontroller: null);
+
+		await sut.StartAsync(CancellationToken.None);
 
 		var initialized = Assert.IsType<SystemMessage.ServiceInitialized>(
 			await _published.Reader.ReadAsync().AsTask().WaitAsync(Timeout));

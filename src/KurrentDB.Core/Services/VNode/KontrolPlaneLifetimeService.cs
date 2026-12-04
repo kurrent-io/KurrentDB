@@ -23,22 +23,21 @@ public sealed class KontrolPlaneLifetimeService(
 	IPublisher mainQueue,
 	DatabaseManager? databaseManager,
 	RaftKontroller? kontroller) :
-	IHandle<SystemMessage.SystemInit>,
 	IHandle<SystemMessage.BecomeShuttingDown> {
 
 	private static readonly ILogger Log = Serilog.Log.ForContext<KontrolPlaneLifetimeService>();
 
 	// Awaited by the node's startup, before SystemInit, so a failure to start aborts the startup.
 	public async Task StartAsync(CancellationToken token) {
+		// reported before either plane starts, so a shutdown that follows a start that fails part way
+		// still waits for them to stop
+		mainQueue.Publish(new SystemMessage.ServiceInitialized(nameof(KontrolPlaneLifetimeService)));
+
 		if (kontroller is not null)
 			await kontroller.StartAsync(token);
 
 		if (databaseManager is not null)
 			await databaseManager.StartAsync(token);
-	}
-
-	public void Handle(SystemMessage.SystemInit message) {
-		mainQueue.Publish(new SystemMessage.ServiceInitialized(nameof(KontrolPlaneLifetimeService)));
 	}
 
 	public void Handle(SystemMessage.BecomeShuttingDown message) =>

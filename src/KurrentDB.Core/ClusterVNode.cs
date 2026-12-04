@@ -1783,7 +1783,6 @@ public class ClusterVNode<TStreamId> :
 			: new KontrolPlaneLifetimeService(_mainQueue, _databaseManager, _kontroller);
 
 		if (kontrolPlaneLifetime is not null) {
-			_mainBus.Subscribe<SystemMessage.SystemInit>(kontrolPlaneLifetime);
 			_mainBus.Subscribe<SystemMessage.BecomeShuttingDown>(kontrolPlaneLifetime);
 		}
 
