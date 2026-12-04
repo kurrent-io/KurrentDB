@@ -101,7 +101,8 @@ public class AdminController : CommunicationController {
 	private void OnPostShutdown(HttpEntityManager entity, UriTemplateMatch match) {
 		if (entity.User != null &&
 			(entity.User.LegacyRoleCheck(SystemRoles.Admins) || entity.User.LegacyRoleCheck(SystemRoles.Operations))) {
-			Log.Information("Request shut down of node because shutdown command has been received.");
+			Log.Warning("Node shutdown requested over HTTP by {User} from {RemoteEndPoint}.",
+				entity.User.Identity?.Name ?? "(unknown)", entity.HttpEntity.Request.RemoteEndPoint);
 			Publish(new ClientMessage.RequestShutdown(exitProcess: true, shutdownHttp: true));
 			entity.ReplyStatus(HttpStatusCode.OK, "OK", LogReplyError);
 		} else {

@@ -2,6 +2,7 @@
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using KurrentDB;
@@ -134,7 +135,7 @@ try {
 
 			NodeWebApplication.LogHostedServiceLifecycle(builder.Services);
 
-			var app = builder.Build();
+			await using var app = builder.Build();
 
 			// the shutdown guard has to see a circuit request before the node's endpoints claim it
 			if (!options.Interface.DisableAdminUi)
@@ -145,7 +146,14 @@ try {
 			if (!options.Interface.DisableAdminUi)
 				EmbeddedUI.Configure(app);
 
-			await app.RunAsync(token);
+			await app.StartAsync(token);
+
+			// after the host's own handlers, so these run first: on Windows its SIGTERM handler blocks for the shutdown timeout
+			using var sigterm = LogStopSignal(PosixSignal.SIGTERM);
+			using var sigint = LogStopSignal(PosixSignal.SIGINT);
+			using var sigquit = LogStopSignal(PosixSignal.SIGQUIT);
+
+			await app.WaitForShutdownAsync(token);
 
 			exitCodeSource.TrySetResult(0);
 		} catch (OperationCanceledException) {
@@ -164,6 +172,10 @@ try {
 } finally {
 	await Log.CloseAndFlushAsync();
 }
+
+static PosixSignalRegistration LogStopSignal(PosixSignal signal) =>
+	PosixSignalRegistration.Create(signal, c =>
+		Log.Information("Stopping the node since {Signal} has been received.", c.Signal));
 
 void ConfigureThreadPool() {
 	ThreadPool.GetMinThreads(out var minWorkerThreads1, out var minCompletionPortThreads1);
