@@ -4,11 +4,14 @@
 using EventStore.Plugins.Authorization;
 using KurrentDB.Common.Utils;
 using KurrentDB.Core.Bus;
+using Serilog;
 
 // ReSharper disable once CheckNamespace
 namespace EventStore.Core.Services.Transport.Grpc;
 
 internal partial class Operations : Client.Operations.Operations.OperationsBase {
+	private static readonly ILogger Log = Serilog.Log.ForContext<Operations>();
+
 	private readonly IPublisher _publisher;
 	private readonly IAuthorizationProvider _authorizationProvider;
 

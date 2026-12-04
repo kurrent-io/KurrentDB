@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Runtime;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
@@ -353,7 +354,7 @@ try {
 
 			builder.Services.Decorate<IHostedService, HostedServiceLifecycleDecorator>();
 
-			var app = builder.Build();
+			await using var app = builder.Build();
 
 			// ahead of Startup.Configure, which sets up routing and the endpoints: a Blazor circuit request
 			// would otherwise be handled by its endpoint before reaching this middleware
@@ -367,7 +368,14 @@ try {
 					.DisableAntiforgery()
 					.AddInteractiveServerRenderMode();
 			}
-			await app.RunAsync(token);
+			await app.StartAsync(token);
+
+			// after the host's own handlers, so these run first: on Windows its SIGTERM handler blocks for the shutdown timeout
+			using var sigterm = LogStopSignal(PosixSignal.SIGTERM);
+			using var sigint = LogStopSignal(PosixSignal.SIGINT);
+			using var sigquit = LogStopSignal(PosixSignal.SIGQUIT);
+
+			await app.WaitForShutdownAsync(token);
 
 			exitCodeSource.TrySetResult(0);
 		} catch (OperationCanceledException) {
@@ -386,6 +394,10 @@ try {
 } finally {
 	await Log.CloseAndFlushAsync();
 }
+
+static PosixSignalRegistration LogStopSignal(PosixSignal signal) =>
+	PosixSignalRegistration.Create(signal, c =>
+		Log.Information("Stopping the node since {Signal} has been received.", c.Signal));
 
 void ConfigureThreadPool() {
 	ThreadPool.GetMinThreads(out var minWorkerThreads1, out var minCompletionPortThreads1);
