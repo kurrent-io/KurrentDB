@@ -9,6 +9,14 @@ service Kontroller
   rpc RenewLeaderAppointment(RenewLeaderAppointmentRequest) returns (RenewLeaderAppointmentResponse);
   rpc AnnounceDatabaseNode(AnnouncementRequest) returns (stream AnnouncementResponse);
   rpc ResignLeader(ResignRequest) returns (ResignResponse);
+
+  // Distributed leases. All the methods must be called on the Kontrol Plane leader. Otherwise, the response
+  // contains the address of the leader in kontrollerLeader field, and the caller should retry the request on it.
+  rpc AddLease(AddLeaseRequest) returns (AddLeaseResponse);
+  rpc RemoveLease(RemoveLeaseRequest) returns (RemoveLeaseResponse);
+  rpc AcquireLease(AcquireLeaseRequest) returns (AcquireLeaseResponse);
+  rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
+  rpc ReleaseLease(ReleaseLeaseRequest) returns (ReleaseLeaseResponse);
 }
 
 message RenewLeaderAppointmentRequest
@@ -75,5 +83,84 @@ message ResignRequest
 message ResignResponse
 {
   bool successful = 1;
+  bytes kontrollerLeader = 2;
+}
+
+message LeaseInfo
+{
+  // The version of the lease that can be used as a fencing token
+  int64 version = 1;
+
+  // The remaining time-to-live of the lease, in ticks. The caller should measure it from the moment
+  // it has sent the request
+  int64 remainingTime = 2;
+}
+
+message AddLeaseRequest
+{
+  string leaseId = 1;
+  int64 timeToLive = 2; // in ticks
+  bytes metadata = 3;
+}
+
+message AddLeaseResponse
+{
+  // false if the lease already exists, or the current node is not the leader
+  bool success = 1;
+  bytes kontrollerLeader = 2;
+}
+
+message RemoveLeaseRequest
+{
+  string leaseId = 1;
+}
+
+message RemoveLeaseResponse
+{
+  // false if the lease doesn't exist, or the current node is not the leader
+  bool success = 1;
+  bytes kontrollerLeader = 2;
+}
+
+message AcquireLeaseRequest
+{
+  string leaseId = 1;
+  bytes ownerId = 2;
+}
+
+message AcquireLeaseResponse
+{
+  // Absent if the lease is not acquired, or the current node is not the leader
+  optional LeaseInfo lease = 1;
+  bytes metadata = 2;
+  bytes kontrollerLeader = 3;
+}
+
+message RenewLeaseRequest
+{
+  string leaseId = 1;
+  bytes ownerId = 2;
+
+  // If present, the metadata of the lease is replaced, and the version of the lease is incremented
+  optional bytes metadata = 3;
+}
+
+message RenewLeaseResponse
+{
+  // Absent if the lease is not renewed, or the current node is not the leader
+  LeaseInfo lease = 1;
+  bytes kontrollerLeader = 2;
+}
+
+message ReleaseLeaseRequest
+{
+  string leaseId = 1;
+  bytes ownerId = 2;
+}
+
+message ReleaseLeaseResponse
+{
+  // false if the lease is not held by the owner, or the current node is not the leader
+  bool success = 1;
   bytes kontrollerLeader = 2;
 }

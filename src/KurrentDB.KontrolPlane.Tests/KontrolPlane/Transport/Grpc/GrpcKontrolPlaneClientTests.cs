@@ -68,6 +68,26 @@ public class GrpcKontrolPlaneClientTests {
 		Assert.Equal(1, nodeB.Service.AnnounceDatabaseNodeCallCount);
 	}
 
+	[Fact]
+	public async Task TryAcquireLeaseAsync_switches_to_the_reported_leader() {
+		await using var nodeA = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+		await using var nodeB = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2114));
+
+		// nodeA is not the leader anymore, it redirects the caller to nodeB
+		nodeA.Service.AcquireLeaseResponse = new() { KontrollerLeader = nodeB.Address.ToByteString() };
+
+		// nodeB is the leader and grants the lease
+		nodeB.Service.AcquireLeaseResponse = new() { Lease = new() { Version = 42L, RemainingTime = TimeSpan.FromSeconds(10).Ticks } };
+
+		using var client = CreateClient(seed: nodeA.Address, nodeA, nodeB);
+
+		var result = await client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken);
+
+		Assert.Equal(42L, Assert.NotNull(result).LeaseInfo.Version);
+		Assert.Equal(1, nodeA.Service.AcquireLeaseCallCount);
+		Assert.Equal(1, nodeB.Service.AcquireLeaseCallCount);
+	}
+
 	private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
 	private static GrpcKontrolPlaneClient CreateClient(EndPoint seed, params IEnumerable<KontrollerNode> nodes) =>
@@ -83,6 +103,13 @@ public class GrpcKontrolPlaneClientTests {
 
 		public int RenewLeaderAppointmentCallCount;
 		public int AnnounceDatabaseNodeCallCount;
+		public AcquireLeaseResponse AcquireLeaseResponse = new();
+		public int AcquireLeaseCallCount;
+
+		public override Task<AcquireLeaseResponse> AcquireLease(AcquireLeaseRequest request, ServerCallContext context) {
+			Interlocked.Increment(ref AcquireLeaseCallCount);
+			return Task.FromResult(AcquireLeaseResponse);
+		}
 
 		public override Task<RenewLeaderAppointmentResponse> RenewLeaderAppointment(RenewLeaderAppointmentRequest request, ServerCallContext context) {
 			Interlocked.Increment(ref RenewLeaderAppointmentCallCount);

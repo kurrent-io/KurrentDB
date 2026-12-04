@@ -8,6 +8,11 @@ public record NodeShimOptions {
 	public string Username { get; set; } = "admin";
 	public string Password { get; set; } = "changeit";
 	public NodeType NodeType { get; set; } = NodeType.Embedded;
+
+	// Whether the node uses the Kontrol Plane (Raft-based) instead of the legacy elections mechanism.
+	// The embedded node is configured accordingly, as a single node that is both a Kontrol Plane and a Data Plane node.
+	// For other node types, it declares how the server is configured, so the tests know what to expect.
+	public bool ClusterIsUsingKontrolPlane { get; set; }
 	public ContainerOptions Container { get; set; } = new();
 	public EmbeddedOptions Embedded { get; set; } = new();
 	public ExternalOptions External { get; set; } = new();
@@ -27,6 +32,10 @@ public record NodeShimOptions {
 		public string RunProjections { get; set; } = "All";
 		public bool StartStandardProjections { get; set; } = true;
 		public int ProjectionThreads { get; set; } = 3;
+
+		// The size of the database chunk in bytes; or null to use the server default.
+		// A smaller chunk reduces the memory and disk space the node allocates. It must fit the largest append.
+		public int? ChunkSize { get; set; }
 	}
 
 	public record ExternalOptions {

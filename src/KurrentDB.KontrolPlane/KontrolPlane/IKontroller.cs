@@ -51,4 +51,9 @@ public interface IKontroller {
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns>The address of the KPlane leader.</returns>
 	ValueTask<EndPoint> WaitForLeaderAsync(CancellationToken token = default);
+
+	/// <summary>
+	/// Gets the lease manager.
+	/// </summary>
+	ILeaseManager LeaseManager { get; }
 }

@@ -12,14 +12,14 @@ namespace KurrentDB.KontrolPlane.Transport.Grpc;
 /// Represents server-side of the Kontroller.
 /// </summary>
 /// <param name="kontroller">The Kontroller instance.</param>
-public sealed class GrpcKontrollerServer(IKontroller kontroller) : Kontroller.KontrollerBase {
+public sealed partial class GrpcKontrollerServer(IKontroller kontroller) : Kontroller.KontrollerBase {
 	public override async Task<RenewLeaderAppointmentResponse> RenewLeaderAppointment(RenewLeaderAppointmentRequest request, ServerCallContext context) {
 		var response = new RenewLeaderAppointmentResponse();
 		try {
 			response.Success = await kontroller.RenewLeaderAppointmentAsync(request.DatabaseId,
 				request.Address.ToEndPoint(),
 				request.Epoch,
-				new(request.InstanceId.Span),
+				request.InstanceId.ToGuid(),
 				context.CancellationToken);
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader

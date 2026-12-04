@@ -30,6 +30,7 @@ public partial class RaftKontroller : IAsyncDisposable {
 	private readonly IClusterConfigurationStorage<EndPoint> _raftMembershipStorage;
 	private readonly int _mainDatabaseClusterSize;
 	private readonly CancellationTokenMultiplexer _multiplexer;
+	private readonly TimeSpan _minLeaseTimeToLive;
 	private Task _leadershipTask;
 	private volatile TaskCompletionSource _readyToRenew;
 
@@ -58,6 +59,7 @@ public partial class RaftKontroller : IAsyncDisposable {
 			ColdStart = _seed.Count is 0,
 			LowerElectionTimeout = options.LowerElectionTimeout,
 			UpperElectionTimeout = options.UpperElectionTimeout,
+			HeartbeatThreshold = 0.5D,
 			ConnectTimeout = TimeSpan.Min(TimeSpan.FromMilliseconds(options.LowerElectionTimeout),
 				options.HeartbeatTimeout) / 2,
 			SslOptions = options.Tls,
@@ -71,6 +73,14 @@ public partial class RaftKontroller : IAsyncDisposable {
 		_raft = new(config) {
 			AuditTrail = _wal
 		};
+
+		// The renewal is confirmed by IRaftCluster.ConfirmLeadershipAsync, which waits for the next heartbeat round
+		// instead of forcing the replication. Its worst-case latency is the heartbeat period plus the duration of the round
+		// (approximated by ConnectTimeout). If the lease TTL is smaller, the caller cannot renew its lease.
+		// We can force the replication on every renewal, but it creates a bunch of I/O overhead
+		// and network traffic in case when multiple concurrent renewals are coming.
+		_minLeaseTimeToLive = TimeSpan.FromMilliseconds(config.LowerElectionTimeout * config.HeartbeatThreshold) + config.ConnectTimeout;
+		_leases = new(_state, _raft);
 
 		// When Raft node is added or removed, we want to notify database nodes about new set of Kontrol Plane nodes
 		Action<RaftCluster<RaftClusterMember>, RaftClusterMemberEventArgs<RaftClusterMember>> notifier = _state.NotifyAllTrackers;
@@ -124,6 +134,7 @@ public partial class RaftKontroller : IAsyncDisposable {
 
 	public async ValueTask DisposeAsync() {
 		await CancelAsync();
+		_leases.Dispose();
 		await _raft.DisposeAsync();
 		await _wal.DisposeAsync();
 		await _state.DisposeAsync();
