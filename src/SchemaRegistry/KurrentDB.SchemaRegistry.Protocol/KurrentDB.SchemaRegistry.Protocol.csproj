@@ -6,13 +6,14 @@
     <TargetFrameworks>net10.0</TargetFrameworks>
     <IncludeHttpRuleProtos>true</IncludeHttpRuleProtos>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+		<IsTrimmable>true</IsTrimmable>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Google.Protobuf" />
     <PackageReference Include="Grpc.Net.ClientFactory" />
     <PackageReference Include="Grpc.StatusProto" />
-    <PackageReference Include="Grpc.Tools" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

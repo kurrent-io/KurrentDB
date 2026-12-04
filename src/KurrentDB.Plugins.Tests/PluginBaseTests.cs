@@ -18,7 +18,7 @@ public class PluginBaseTests {
 	public void plugin_base_sets_defaults_automatically() {
 		var expectedOptions = new PluginOptions {
 			Name = "NightCity",
-			Version = "26.2.0.0",
+			Version = "26.3.0.0",
 			DiagnosticsName = "NightCity",
 		};
 
@@ -31,7 +31,7 @@ public class PluginBaseTests {
 	public void subsystems_plugin_base_sets_defaults_automatically() {
 		var expectedOptions = new SubsystemsPluginOptions {
 			Name = "PhantomLiberty",
-			Version = "26.2.0.0",
+			Version = "26.3.0.0",
 			DiagnosticsName = "PhantomLiberty",
 			CommandLineName = "phantom-liberty"
 		};
@@ -44,7 +44,7 @@ public class PluginBaseTests {
 	[Fact]
 	public void plugin_diagnostics_snapshot_is_not_overriden_internally() {
 		// Arrange
-		var userDiagnosticsData = new Dictionary<string, object?> {
+		var userDiagnosticsData = new Dictionary<string, IConvertible?> {
 			["first_value"] = 1,
 			["second_value"] = 2
 		};
@@ -65,7 +65,7 @@ public class PluginBaseTests {
 		// Act & Assert
 		plugin.ConfigureApplication(app, app.Configuration);
 
-		var expectedDiagnosticsData = new Dictionary<string, object?>(userDiagnosticsData) {
+		var expectedDiagnosticsData = new Dictionary<string, IConvertible?>(userDiagnosticsData) {
 			["enabled"] = false
 		};
 

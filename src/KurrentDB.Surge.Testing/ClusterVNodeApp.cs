@@ -12,6 +12,7 @@ using KurrentDB.Core.Bus;
 using KurrentDB.Core.Certificates;
 using KurrentDB.Core.Configuration;
 using KurrentDB.Core.Messages;
+using KurrentDB.Plugins.Connectors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -45,7 +46,8 @@ public class ClusterVNodeApp : IAsyncDisposable {
             ? DefaultSettings.ToDictionary().With(x => overrides.ForEach((key, value) => x[key] = value))
             : DefaultSettings;
 
-        var options = GetClusterVNodeOptions(settings);
+        var options = GetClusterVNodeOptions(settings)
+            .WithPlugableComponent(new ConnectorsPlugin());
 
         var esdb = new ClusterVNodeHostedService(options, new OptionsCertificateProvider(), options.ConfigurationRoot);
 
@@ -54,8 +56,7 @@ public class ClusterVNodeApp : IAsyncDisposable {
                 x.Logging.ClearProviders();
                 x.Logging.AddSerilog(Log.Logger);
             })
-            .With(x => esdb.Node.Startup.ConfigureServices(x.Services))
-            .With(x => x.Services.AddSingleton<IHostedService>(esdb))
+            .With(x => NodeWebApplication.ConfigureServices(x.Services, esdb))
             .With(x => configureServices?.Invoke(x.Services));
 
         builder.WebHost.ConfigureKestrel(serverOptions => {
@@ -65,7 +66,7 @@ public class ClusterVNodeApp : IAsyncDisposable {
 	        });
         });
 
-        App = builder.Build().With(x => esdb.Node.Startup.Configure(x));
+        App = builder.Build().With(x => NodeWebApplication.Configure(x, esdb));
 
         await App.StartAsync();
 

@@ -4,23 +4,31 @@
 // ReSharper disable InconsistentNaming
 // ReSharper disable ArrangeTypeMemberModifiers
 
-using System.Text.Json;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Jint;
 using Jint.Native;
 using Jint.Native.Function;
 using KurrentDB.Core.Data;
-using KurrentDB.Core.TransactionLog.LogRecords;
 
 namespace KurrentDB.Scripting;
 
 public class JsRecordEvaluator {
-	readonly JsonSerializerOptions _serializerOptions;
+	readonly JsonNodeOptions _nodeOptions;
 	readonly JsRecord _record;
 	readonly JsValue _jsValue;
 
-	public JsRecordEvaluator(Engine engine, JsonSerializerOptions serializerOptions) {
-		_serializerOptions = serializerOptions;
-		_record  = new();
+	[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(JsRecord))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(JsSchemaInfo))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(JsRecordPosition))]
+	/// <param name="nodeOptions">
+	/// How the record's value and properties are parsed, notably whether a script reads their properties
+	/// without regard to case.
+	/// </param>
+	public JsRecordEvaluator(Engine engine, JsonNodeOptions nodeOptions) {
+		_nodeOptions = nodeOptions;
+		_record = new();
 		_jsValue = JsValue.FromObjectWithType(engine, _record, typeof(JsRecord));
 	}
 
@@ -28,7 +36,7 @@ public class JsRecordEvaluator {
 		MapRecord(re.OriginalEvent, sequence);
 
 	public void MapRecord(EventRecord record, ulong sequence) =>
-		_record.Remap(record, sequence, _serializerOptions);
+		_record.Remap(record, sequence, _nodeOptions);
 
 	public bool Match(Function? filter) =>
 		filter?.Call(_jsValue).AsBoolean() ?? true;

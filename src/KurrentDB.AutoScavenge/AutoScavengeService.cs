@@ -4,9 +4,9 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using KurrentDB.AutoScavenge.Clients;
-using KurrentDB.AutoScavenge.Converters;
 using KurrentDB.AutoScavenge.Domain;
 using KurrentDB.AutoScavenge.Scavengers;
+using KurrentDB.AutoScavenge.Serialization;
 using KurrentDB.AutoScavenge.Sources;
 using KurrentDB.POC.IO.Core;
 using Serilog;
@@ -19,17 +19,14 @@ using TimeProvider = TimeProvider;
 internal class AutoScavengeService : IDisposable {
 	private static readonly ILogger Log = Serilog.Log.ForContext<AutoScavengeService>();
 
-	private static readonly JsonSerializerOptions JsonSerializerOptions = new() {
-		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-		Converters = { new EventJsonConverter(), new CrontableScheduleJsonConverter() }
-	};
-
 	private readonly CancellationTokenSource _cts;
 	private readonly EventStoreOptions _options;
 	private readonly IClient _client;
 	private readonly IOperationsClient _operationsClient;
 	private readonly Channel<ICommand> _commands;
-	private readonly INodeScavenger _scavenger;
+	private readonly INodeScavenger _remoteScavenger;
+	private readonly INodeScavenger _localScavenger;
+	private readonly HttpClient? _ownedLocalNodeClient;
 	private readonly IGossipAware _gossipHandler;
 
 	public AutoScavengeService(
@@ -37,7 +34,9 @@ internal class AutoScavengeService : IDisposable {
 		IClient client,
 		IOperationsClient operationsClient,
 		Channel<ICommand> commands,
-		INodeScavenger scavenger,
+		INodeScavenger remoteScavenger,
+		INodeScavenger localScavenger,
+		HttpClient? ownedLocalNodeClient,
 		IGossipAware gossipHandler,
 		CancellationTokenSource cts) {
 
@@ -45,7 +44,9 @@ internal class AutoScavengeService : IDisposable {
 		_client = client;
 		_operationsClient = operationsClient;
 		_commands = commands;
-		_scavenger = scavenger;
+		_remoteScavenger = remoteScavenger;
+		_localScavenger = localScavenger;
+		_ownedLocalNodeClient = ownedLocalNodeClient;
 		_gossipHandler = gossipHandler;
 		_cts = cts;
 	}
@@ -59,11 +60,12 @@ internal class AutoScavengeService : IDisposable {
 
 	public void Dispose() {
 		_cts.Cancel();
+		_ownedLocalNodeClient?.Dispose();
 	}
 
 	private async Task Process(CancellationToken token) {
 		var source = new ClientSource(_client);
-		var machine = new AutoScavengeProcessManager(_options.ClusterSize, new TimeProvider(), source, _operationsClient, _scavenger);
+		var machine = new AutoScavengeProcessManager(_options.ClusterSize, new TimeProvider(), source, _operationsClient, _remoteScavenger, _localScavenger);
 
 		await foreach (var commandFromChannel in _commands.Reader.ReadAllAsync(token)) {
 			// if an additional command was yielded execute it now, do not queue it to the channel.
@@ -139,7 +141,7 @@ internal class AutoScavengeService : IDisposable {
 
 		await foreach (var @event in _client.SubscribeToStream("$mem-gossip", cancellationToken)) {
 			try {
-				var msg = JsonSerializer.Deserialize<GossipMessage>(@event.Data.Span)!;
+				var msg = JsonSerializer.Deserialize(@event.Data.Span, GossipJsonContext.Default.GossipMessage)!;
 				_gossipHandler.ReceiveGossipMessage(msg);
 				await _commands.Writer.WriteAsync(new Commands.ReceiveGossip(msg), cancellationToken);
 
@@ -174,7 +176,7 @@ internal class AutoScavengeService : IDisposable {
 			Guid.NewGuid(),
 			@event.Type,
 			"application/json",
-			JsonSerializer.SerializeToUtf8Bytes(@event, JsonSerializerOptions),
+			JsonSerializer.SerializeToUtf8Bytes(@event, AutoScavengeJsonContext.Default.IEvent),
 			isPropertyMetadata: false,
 			Array.Empty<byte>());
 	}

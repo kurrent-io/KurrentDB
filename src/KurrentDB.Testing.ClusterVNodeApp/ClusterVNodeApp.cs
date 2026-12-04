@@ -12,6 +12,7 @@ using KurrentDB.Core.Bus;
 using KurrentDB.Core.Certificates;
 using KurrentDB.Core.Configuration;
 using KurrentDB.Core.Messages;
+using KurrentDB.Plugins.Connectors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -105,7 +106,8 @@ public class ClusterVNodeApp : IAsyncDisposable {
 	/// Initializes a new instance of the <see cref="ClusterVNodeApp"/> class.
 	/// </summary>
 	public ClusterVNodeApp(Action<ClusterVNodeOptions, IServiceCollection>? configureServices = null, Dictionary<string, object?>? overrides = null) {
-		ServerOptions = GetOptions(DefaultSettings, overrides);
+		ServerOptions = GetOptions(DefaultSettings, overrides)
+			.WithPlugableComponent(new ConnectorsPlugin());
 
         if (ServerOptions.DevMode.Dev) {
             const string logMessage = """
@@ -129,16 +131,13 @@ public class ClusterVNodeApp : IAsyncDisposable {
 			.ClearProviders()
 			.AddSerilog();
 
-		// configure services first so we can override things
-		svc.Node.Startup.ConfigureServices(builder.Services);
-
         builder.Services
             .AddOpenTelemetry()
             .WithMetrics(metrics => metrics
                 .AddOtlpExporter());
 
-        // then add the hosted service
-        builder.Services.AddSingleton<IHostedService>(svc);
+		// configure services first so we can override things
+		NodeWebApplication.ConfigureServices(builder.Services, svc);
 
         // Configures gRPC client address discovery to use a static resolver
         // that points to the test server's address.
@@ -180,7 +179,7 @@ public class ClusterVNodeApp : IAsyncDisposable {
 		// finally, build the app and configure all the routes and grpc services
 		Web = builder.Build();
 
-        svc.Node.Startup.Configure(Web);
+        NodeWebApplication.Configure(Web, svc);
 
 		// grab the logger for later use
 		Logger = Web.Services.GetRequiredService<ILogger<ClusterVNodeApp>>();

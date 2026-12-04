@@ -21,6 +21,7 @@ using KurrentDB.Core.Bus;
 using KurrentDB.Core.DuckDB;
 using KurrentDB.Core.Messages;
 using KurrentDB.Core.Metrics;
+using KurrentDB.Core.Services.PersistentSubscription;
 using KurrentDB.Core.Services.Storage.ReaderIndex;
 using KurrentDB.Core.Services.Transport.Grpc;
 using KurrentDB.Core.Services.Transport.Http;
@@ -157,7 +158,8 @@ public class ClusterVNodeStartup<TStreamId>
 
 		app.MapLegacyPipeline(_httpService, internalDispatcher, forcePlainTextMetrics);
 
-		app.MapGrpcService<PersistentSubscriptions>();
+		if (PersistentSubscriptionsFeature.IsAllowed)
+			app.MapGrpcService<PersistentSubscriptions>();
 		app.MapGrpcService<Users>();
 		app.MapGrpcService<Streams<TStreamId>>();
 		app.MapGrpcService<ClusterGossip>();
@@ -176,10 +178,6 @@ public class ClusterVNodeStartup<TStreamId>
 		Action<Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder> RequireOperation(Operation operation) =>
 			policy => policy.RequireAssertion(async context =>
 				await _authorizationProvider.CheckAccessAsync(context.User, operation, CancellationToken.None));
-
-#if DEBUG
-		app.MapGrpcReflectionService();
-#endif
 
 		// enable redaction service on unix sockets only
 		app.MapGrpcService<Redaction>().AddEndpointFilter(async (c, next) => {
@@ -261,6 +259,9 @@ public class ClusterVNodeStartup<TStreamId>
 		services
 			.TryAddSingleton(TimeProvider.System);
 
+		if (PersistentSubscriptionsFeature.IsAllowed)
+			services.AddSingleton(new PersistentSubscriptions(_mainQueue, _authorizationProvider));
+
 		services
 			.AddSingleton(_options)
 			.AddSingleton(_metricsConfiguration)
@@ -272,7 +273,6 @@ public class ClusterVNodeStartup<TStreamId>
 				Ensure.Positive(_options.Application.MaxAppendEventSize),
 				TimeSpan.FromMilliseconds(_options.Database.WriteTimeoutMs),
 				_expiryStrategy, _trackers.GrpcTrackers, _authorizationProvider))
-			.AddSingleton(new PersistentSubscriptions(_mainQueue, _authorizationProvider))
 			.AddSingleton(new Users(_mainQueue, _authorizationProvider))
 			.AddSingleton(new Operations(_mainQueue, _authorizationProvider))
 			.AddSingleton(new ClusterGossip(_mainQueue, _authorizationProvider, _clusterDns,
@@ -336,10 +336,6 @@ public class ClusterVNodeStartup<TStreamId>
 			.AddServiceOptions<GrpcKontrollerServer>(options => options.Interceptors.Add<NotReadyInterceptor>())
 			.AddServiceOptions<GrpcDataPlaneServer>(options => options.Interceptors.Add<NotReadyInterceptor>())
 			.AddServiceOptions<Streams<TStreamId>>(options => options.MaxReceiveMessageSize = TFConsts.EffectiveMaxLogRecordSize);
-
-#if DEBUG
-		services.AddGrpcReflection();
-#endif
 
 		services.AddDuckDb();
 

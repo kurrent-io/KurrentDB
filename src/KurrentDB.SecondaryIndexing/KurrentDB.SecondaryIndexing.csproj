@@ -3,8 +3,9 @@
 	<PropertyGroup>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<EnableDynamicLoading>true</EnableDynamicLoading>
 		<IncludeHttpRuleProtos>true</IncludeHttpRuleProtos>
+		<IsTrimmable>true</IsTrimmable>
+		<EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
 		<NoWarn>$(NoWarn);DuckDBNET001</NoWarn>
 	</PropertyGroup>
 
@@ -16,7 +17,7 @@
 	<ItemGroup>
 		<PackageReference Include="Apache.Arrow.Flight.AspNetCore" />
 		<PackageReference Include="Apache.Arrow.Flight.Sql" />
-		<PackageReference Include="Grpc.Tools" />
+		<PackageReference Include="Grpc.Tools" PrivateAssets="all" />
 		<PackageReference Include="Kurrent.Quack" />
 		<PackageReference Include="Kurrent.Quack.Arrow" />
 		<PackageReference Include="Kurrent.Surge.Core" />

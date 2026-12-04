@@ -37,10 +37,6 @@ public static class ClusterVNodeOptionsValidator {
 			throw new ArgumentNullException(nameof(options.Cluster.ClusterDns));
 		}
 
-		if (options.Cluster.GossipSeed == null) {
-			throw new ArgumentNullException(nameof(options.Cluster.GossipSeed));
-		}
-
 		if (options.Database.InitializationThreads <= 0) {
 			throw new ArgumentOutOfRangeException(nameof(options.Database.InitializationThreads),
 				options.Database.InitializationThreads,
@@ -51,6 +47,12 @@ public static class ClusterVNodeOptionsValidator {
 			throw new ArgumentOutOfRangeException(nameof(options.Database.SqlEngineTempDirectorySizeLimit),
 				options.Database.SqlEngineTempDirectorySizeLimit,
 				$"{nameof(options.Database.SqlEngineTempDirectorySizeLimit)} must be greater than or equal to 0.");
+		}
+
+		if (options.Database.SqlEngineMemoryLimit < 0) {
+			throw new ArgumentOutOfRangeException(nameof(options.Database.SqlEngineMemoryLimit),
+				options.Database.SqlEngineMemoryLimit,
+				$"{nameof(options.Database.SqlEngineMemoryLimit)} must be greater than or equal to 0.");
 		}
 
 		if (options.Grpc.KeepAliveTimeout < 0) {
@@ -101,7 +103,7 @@ public static class ClusterVNodeOptionsValidator {
 			(nameof(options.Database.Index), options.Database.Index),
 			(nameof(options.Database.SqlEngineTempDirectory), options.Database.SqlEngineTempDirectory));
 
-		if (options.Cluster.GossipSeed.Length > 1 && options.Cluster.ClusterSize == 1) {
+		if (options.Cluster.GetGossipSeed().Count > 1 && options.Cluster.ClusterSize == 1) {
 			throw new ApplicationInitializationException(
 				"The given ClusterSize is set to 1 but GossipSeeds are multiple. We will never be able to sync up with this configuration.");
 		}
@@ -128,7 +130,7 @@ public static class ClusterVNodeOptionsValidator {
 
 		if (options.KontrolPlane.IsKontrolPlaneNode &&
 			options.Cluster.ClusterSize > 1 &&
-			options.KontrolPlane.KontrolPlaneBootstrapSeed is []) {
+			options.KontrolPlane.GetKontrolPlaneBootstrapSeed() is []) {
 			throw new InvalidConfigurationException(
 				$"A Kontrol Plane node in a cluster of more than one node requires a " +
 				$"{nameof(options.KontrolPlane.KontrolPlaneBootstrapSeed)} so that the Kontrol Plane nodes " +
@@ -144,7 +146,7 @@ public static class ClusterVNodeOptionsValidator {
 		// Plane API, which redirects it to the leader. A Data Plane node that runs no Kontroller has
 		// nowhere to start from.
 		if (options.KontrolPlane is { IsDataPlaneNode: true, IsKontrolPlaneNode: false } &&
-			options.KontrolPlane.KontrolPlaneApiSeed is []) {
+			options.KontrolPlane.GetKontrolPlaneApiSeed() is []) {
 			throw new InvalidConfigurationException(
 				$"A Data Plane node that is not also a Kontrol Plane node requires a " +
 				$"{nameof(options.KontrolPlane.KontrolPlaneApiSeed)} so that it can reach the Kontrol Plane.");
@@ -229,8 +231,19 @@ public static class ClusterVNodeOptionsValidator {
 		}
 	}
 
-	public static bool ValidateForStartup(ClusterVNodeOptions options) {
-		if (options.Cluster is { DiscoverViaDns: false, GossipSeed.Length: 0, ClusterSize: 1 }) {
+	public static bool ValidateForStartup(ClusterVNodeOptions options) =>
+		ValidateForStartup(options, out _);
+
+	/// <summary>
+	/// As <see cref="ValidateForStartup(ClusterVNodeOptions)"/>, and hands the reason back rather than only
+	/// logging it. A host that embeds the node leaves the static Serilog logger to whoever owns the process,
+	/// so what is logged here may go nowhere and "see the log" is no answer at all.
+	/// </summary>
+	/// <param name="error">Why the options were rejected, or null if they were not.</param>
+	public static bool ValidateForStartup(ClusterVNodeOptions options, out string error) {
+		error = null;
+
+		if (options.Cluster is { DiscoverViaDns: false, ClusterSize: 1 } && options.Cluster.GetGossipSeed() is []) {
 			Log.Information(
 				"DNS discovery is disabled, but no gossip seed endpoints have been specified. Since "
 				+ "the cluster size is set to 1, this may be intentional. Gossip seeds can be specified "
@@ -240,17 +253,20 @@ public static class ClusterVNodeOptionsValidator {
 		var environmentOnlyOptions = options.CheckForEnvironmentOnlyOptions();
 		if (environmentOnlyOptions != null) {
 			Log.Error("Invalid Option {EnvironmentOnlyOptions}", environmentOnlyOptions);
+			error = $"Invalid option. {environmentOnlyOptions}";
 			return false;
 		}
 
 		if (options.Application.AuthDisabled() || options.Auth.AuthenticationType != Opts.AuthenticationTypeDefault) {
 			if (options.DefaultUser.DefaultAdminPassword != SystemUsers.DefaultAdminPassword) {
-				Log.Error("Cannot set default admin password when not using the internal authentication.");
+				error = "Cannot set default admin password when not using the internal authentication.";
+				Log.Error(error);
 				return false;
 			}
 
 			if (options.DefaultUser.DefaultOpsPassword != SystemUsers.DefaultOpsPassword) {
-				Log.Error("Cannot set default ops password when not using the internal authentication.");
+				error = "Cannot set default ops password when not using the internal authentication.";
+				Log.Error(error);
 				return false;
 			}
 		}

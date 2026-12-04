@@ -68,6 +68,7 @@
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".github/CODEOWNERS" />
+    <File Path="CLAUDE.md" />
     <File Path="Dockerfile" />
     <File Path="qodana.yaml" />
     <File Path="src/.editorconfig" />
@@ -90,6 +91,7 @@
     <Project Path="src/KurrentDB.Plugins.TestHelpers/KurrentDB.Plugins.TestHelpers.csproj" />
     <Project Path="src/KurrentDB.SourceGenerators.Tests/KurrentDB.SourceGenerators.Tests.csproj" />
     <Project Path="src/KurrentDB.SystemRuntime.Tests/KurrentDB.SystemRuntime.Tests.csproj" />
+    <Project Path="src/KurrentDB.Embedded.Tests/KurrentDB.Embedded.Tests.csproj" />
     <Project Path="src/KurrentDB.KontrolPlane.Tests/KurrentDB.KontrolPlane.Tests.csproj" />
   </Folder>
   <Project Path="src/KurrentDB.DataPlane/KurrentDB.DataPlane.csproj" />
@@ -103,7 +105,6 @@
   <Project Path="src/KurrentDB.Logging/KurrentDB.Logging.csproj" />
   <Project Path="src/KurrentDB.MicroBenchmarks/KurrentDB.MicroBenchmarks.csproj" />
   <Project Path="src/KurrentDB.NETCore.Compatibility/KurrentDB.NETCore.Compatibility.csproj" />
-  <Project Path="src/KurrentDB.PluginHosting/KurrentDB.PluginHosting.csproj" />
   <Project Path="src/KurrentDB.POC.IO.Core/KurrentDB.POC.IO.Core.csproj" />
   <Project Path="src/KurrentDB.Scripting/KurrentDB.Scripting.csproj" />
   <Project Path="src/KurrentDB.SourceGenerators/KurrentDB.SourceGenerators.csproj" />
@@ -116,6 +117,9 @@
   <Project Path="src/KurrentDB.Transport.Http/KurrentDB.Transport.Http.csproj" />
   <Project Path="src/KurrentDB.Transport.Tcp/KurrentDB.Transport.Tcp.csproj" />
   <Project Path="src/KurrentDB/KurrentDB.csproj" />
+  <Project Path="src/KurrentDB.Hosting/KurrentDB.Hosting.csproj" />
+  <Project Path="src/KurrentDB.Embedded.Sample/KurrentDB.Embedded.Sample.csproj" />
+  <Project Path="src/KurrentDB.Embedded/KurrentDB.Embedded.csproj" />
   <Project Path="src/KurrentDB.KontrolPlane.ObjectModel/KurrentDB.KontrolPlane.ObjectModel.csproj" />
   <Project Path="src/KurrentDB.KontrolPlane/KurrentDB.KontrolPlane.csproj" />
 </Solution>

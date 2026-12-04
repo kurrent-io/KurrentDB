@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -275,9 +276,10 @@ public class ClusterVNode<TStreamId> :
 
 		ReloadLogOptions(options);
 
-		T GetOptions<T>(string subsection) where T : new() => configuration
-			.GetSection($"{KurrentConfigurationKeys.Prefix}:{subsection}")
-			.Get<T>() ?? new();
+		T GetOptions<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(string subsection)
+			where T : class, IConfigurationBinder<T>, new()
+			=> T.Bind(configuration
+				.GetSection($"{KurrentConfigurationKeys.Prefix}:{subsection}")) ?? new();
 
 		var experimentalOptions = GetOptions<ExperimentalOptions>("Experimental");
 		OptionsFormatter.LogConfig("Experimental", experimentalOptions);
@@ -313,23 +315,23 @@ public class ClusterVNode<TStreamId> :
 		var nodeTcpOptions = GetOptions<NodeTcpOptions>("TcpPlugin");
 		var enableExternalTcp = nodeTcpOptions.EnableExternalTcp;
 
-		var httpEndPoint = new IPEndPoint(options.Interface.NodeIp, options.Interface.NodePort);
+		var httpEndPoint = new IPEndPoint(options.Interface.GetNodeIp(), options.Interface.NodePort);
 
 		var intTcp = disableInternalTcpTls
-			? new IPEndPoint(options.Interface.ReplicationIp,
+			? new IPEndPoint(options.Interface.GetReplicationIp(),
 				options.Interface.ReplicationPort)
 			: null;
 		var intSecIp = !disableInternalTcpTls
-			? new IPEndPoint(options.Interface.ReplicationIp,
+			? new IPEndPoint(options.Interface.GetReplicationIp(),
 				options.Interface.ReplicationPort)
 			: null;
 
 		var extTcp = disableExternalTcpTls && enableExternalTcp
-			? new IPEndPoint(options.Interface.NodeIp,
+			? new IPEndPoint(options.Interface.GetNodeIp(),
 				nodeTcpOptions.NodeTcpPort)
 			: null;
 		var extSecIp = !disableExternalTcpTls && enableExternalTcp
-			? new IPEndPoint(options.Interface.NodeIp,
+			? new IPEndPoint(options.Interface.GetNodeIp(),
 				nodeTcpOptions.NodeTcpPort)
 			: null;
 
@@ -348,9 +350,16 @@ public class ClusterVNode<TStreamId> :
 		NodeInfo = new VNodeInfo(instanceId.Value, debugIndex, intTcp, intSecIp, extTcp, extSecIp,
 			httpEndPoint, options.Cluster.ReadOnlyReplica);
 
+		// From here the constructor holds the exclusive lock on the database directory and its open
+		// checkpoints, and until it returns nobody else has a reference through which to let go of them. A
+		// constructor that throws would leave the directory locked to every node constructed on it again in
+		// this process, which an application embedding the node may well do.
+		using var releaseDbOnFailure = new ReleaseDbOnFailure();
+
 		var dbConfig = CreateDbConfig(
 			out var statsHelper,
 			out var readerThreadsCount);
+		releaseDbOnFailure.Config = dbConfig;
 
 		var trackers = new Trackers();
 		var indexPath = options.Database.Index ?? Path.Combine(dbConfig.Path, ESConsts.DefaultIndexDirectoryName);
@@ -390,6 +399,8 @@ public class ClusterVNode<TStreamId> :
 			out SystemStatsHelper statsHelper,
 			out int readerThreadsCount) {
 
+			ExclusiveDbLock dbLock;
+
 			ICheckpoint databaseTagChk;
 			ICheckpoint writerChk;
 			ICheckpoint chaserChk;
@@ -403,6 +414,7 @@ public class ClusterVNode<TStreamId> :
 			var dbPath = options.Database.Db;
 
 			if (options.Database.MemDb) {
+				dbLock = null;
 				databaseTagChk = new InMemoryCheckpoint(Checkpoint.DatabaseTag, initValue: GenerateDatabaseTag());
 				writerChk = new InMemoryCheckpoint(Checkpoint.Writer);
 				chaserChk = new InMemoryCheckpoint(Checkpoint.Chaser);
@@ -429,6 +441,13 @@ public class ClusterVNode<TStreamId> :
 						throw;
 					}
 				}
+
+				// the directory exists and is writable, and dbPath will not change again: lock it before
+				// anything in it is opened, so that a second server on the same directory stops here
+				dbLock = new ExclusiveDbLock(dbPath);
+				if (!dbLock.Acquire())
+					throw new InvalidConfigurationException($"Couldn't acquire exclusive lock on DB at '{dbPath}'.");
+				releaseDbOnFailure.Lock = dbLock;
 
 				var indexPath = options.Database.Index ?? Path.Combine(dbPath, ESConsts.DefaultIndexDirectoryName);
 				Log.Information("Index Path set to {indexPath}", indexPath);
@@ -507,8 +526,10 @@ public class ClusterVNode<TStreamId> :
 				writethrough: options.Database.WriteThrough,
 				reduceFileCachePressure: options.Database.ReduceFileCachePressure,
 				maxTruncation: options.Database.MaxTruncation) {
+				DbLock = dbLock,
 				SqlEngineTempDirectory = options.Database.SqlEngineTempDirectory,
 				SqlEngineTempDirectorySizeLimit = options.Database.SqlEngineTempDirectorySizeLimit,
+				SqlEngineMemoryLimit = options.Database.SqlEngineMemoryLimit,
 			};
 		}
 
@@ -909,9 +930,9 @@ public class ClusterVNode<TStreamId> :
 
 		GossipAdvertiseInfo = GetGossipAdvertiseInfo();
 		GossipAdvertiseInfo GetGossipAdvertiseInfo() {
-			IPAddress intIpAddress = options.Interface.ReplicationIp;
+			IPAddress intIpAddress = options.Interface.GetReplicationIp();
 
-			IPAddress extIpAddress = options.Interface.NodeIp;
+			IPAddress extIpAddress = options.Interface.GetNodeIp();
 
 			var intHostToAdvertise = options.Interface.ReplicationHostAdvertiseAs ?? intIpAddress.ToString();
 			var extHostToAdvertise = options.Interface.NodeHostAdvertiseAs ?? extIpAddress.ToString();
@@ -1103,13 +1124,12 @@ public class ClusterVNode<TStreamId> :
 			options.Application.DisableHttpCaching, options.Application.MaxAppendEventSize, TimeSpan.FromMilliseconds(options.Database.WriteTimeoutMs));
 		var gossipController = new GossipController(_mainQueue, _workersHandler,
 			trackers.GossipTrackers.ProcessingRequestFromHttpClient);
-		var persistentSubscriptionController =
-			new PersistentSubscriptionController(httpSendService, _mainQueue, _workersHandler);
 
 		var infoController = new InfoController(
 			options,
 			new Dictionary<string, bool> {
 				["projections"] = options.Projection.RunProjections != ProjectionType.None || options.DevMode.Dev,
+				["persistentSubscriptions"] = PersistentSubscriptionsFeature.IsAllowed,
 				["userManagement"] = options.Auth.AuthenticationType == Opts.AuthenticationTypeDefault && !options.Application.AuthDisabled(),
 				["atomPub"] = options.Interface.EnableAtomPubOverHttp || options.DevMode.Dev
 			},
@@ -1118,7 +1138,8 @@ public class ClusterVNode<TStreamId> :
 
 		_mainBus.Subscribe<SystemMessage.StateChangeMessage>(infoController);
 
-		_httpService.SetupController(persistentSubscriptionController);
+		if (PersistentSubscriptionsFeature.IsAllowed)
+			_httpService.SetupController(new PersistentSubscriptionController(httpSendService, _mainQueue, _workersHandler));
 		if (!options.Interface.DisableAdminUi)
 			_httpService.SetupController(adminController);
 		_httpService.SetupController(pingController);
@@ -1219,83 +1240,88 @@ public class ClusterVNode<TStreamId> :
 		subscrBus.Subscribe<StorageMessage.SecondaryIndexDeleted>(subscription);
 
 		// PERSISTENT SUBSCRIPTIONS
-		// IO DISPATCHER
-		var perSubscrBus = new InMemoryBus("PersistentSubscriptionsBus", metricsConfiguration.GetBusSlowMessageThreshold);
-		var perSubscrQueue = new QueuedHandlerThreadPool(
-			perSubscrBus,
-			"PersistentSubscriptions",
-			_queueStatsManager,
-			trackers.QueueTrackers,
-			_ => TimeSpan.Zero);
+		QueuedHandlerThreadPool perSubscrQueue = null;
+		if (PersistentSubscriptionsFeature.IsAllowed) {
+			// IO DISPATCHER
+			var perSubscrBus = new InMemoryBus("PersistentSubscriptionsBus", metricsConfiguration.GetBusSlowMessageThreshold);
+			perSubscrQueue = new QueuedHandlerThreadPool(
+				perSubscrBus,
+				"PersistentSubscriptions",
+				_queueStatsManager,
+				trackers.QueueTrackers,
+				_ => TimeSpan.Zero);
 
-		var psubDispatcher = new IODispatcher(_mainQueue, perSubscrQueue);
-		perSubscrBus.Subscribe<ClientMessage.ReadStreamEventsBackwardCompleted>(psubDispatcher.BackwardReader);
-		perSubscrBus.Subscribe<ClientMessage.NotHandled>(psubDispatcher.BackwardReader);
-		perSubscrBus.Subscribe<ClientMessage.WriteEventsCompleted>(psubDispatcher.Writer);
-		perSubscrBus.Subscribe<ClientMessage.ReadStreamEventsForwardCompleted>(psubDispatcher.ForwardReader);
-		perSubscrBus.Subscribe<ClientMessage.ReadAllEventsForwardCompleted>(psubDispatcher.AllForwardReader);
-		perSubscrBus.Subscribe<ClientMessage.FilteredReadAllEventsForwardCompleted>(psubDispatcher.AllForwardFilteredReader);
-		perSubscrBus.Subscribe<ClientMessage.DeleteStreamCompleted>(psubDispatcher.StreamDeleter);
-		perSubscrBus.Subscribe<IODispatcherDelayedMessage>(psubDispatcher);
-		perSubscrBus.Subscribe<ClientMessage.NotHandled>(psubDispatcher);
-		_mainBus.Subscribe<SystemMessage.StateChangeMessage>(perSubscrQueue);
-		_mainBus.Subscribe<TcpMessage.ConnectionClosed>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.CreatePersistentSubscriptionToStream>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.UpdatePersistentSubscriptionToStream>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.DeletePersistentSubscriptionToStream>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.CreatePersistentSubscriptionToAll>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.UpdatePersistentSubscriptionToAll>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.DeletePersistentSubscriptionToAll>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.ConnectToPersistentSubscriptionToStream>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.ConnectToPersistentSubscriptionToAll>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.UnsubscribeFromStream>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.PersistentSubscriptionAckEvents>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.PersistentSubscriptionNackEvents>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.ReplayParkedMessages>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.ReplayParkedMessage>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.TruncateParkedMessages>(perSubscrQueue);
-		_mainBus.Subscribe<ClientMessage.ReadNextNPersistentMessages>(perSubscrQueue);
-		_mainBus.Subscribe<StorageMessage.EventCommitted>(perSubscrQueue);
-		_mainBus.Subscribe<TelemetryMessage.Request>(perSubscrQueue);
-		_mainBus.Subscribe<MonitoringMessage.GetAllPersistentSubscriptionStats>(perSubscrQueue);
-		_mainBus.Subscribe<MonitoringMessage.GetStreamPersistentSubscriptionStats>(perSubscrQueue);
-		_mainBus.Subscribe<MonitoringMessage.GetPersistentSubscriptionStats>(perSubscrQueue);
-		_mainBus.Subscribe<SubscriptionMessage.PersistentSubscriptionTimerTick>(perSubscrQueue);
-		_mainBus.Subscribe<SubscriptionMessage.PersistentSubscriptionPushToClients>(perSubscrQueue);
-		_mainBus.Subscribe<SubscriptionMessage.PersistentSubscriptionsRestart>(perSubscrQueue);
+			var psubDispatcher = new IODispatcher(_mainQueue, perSubscrQueue);
+			perSubscrBus.Subscribe<ClientMessage.ReadStreamEventsBackwardCompleted>(psubDispatcher.BackwardReader);
+			perSubscrBus.Subscribe<ClientMessage.NotHandled>(psubDispatcher.BackwardReader);
+			perSubscrBus.Subscribe<ClientMessage.WriteEventsCompleted>(psubDispatcher.Writer);
+			perSubscrBus.Subscribe<ClientMessage.ReadStreamEventsForwardCompleted>(psubDispatcher.ForwardReader);
+			perSubscrBus.Subscribe<ClientMessage.ReadAllEventsForwardCompleted>(psubDispatcher.AllForwardReader);
+			perSubscrBus.Subscribe<ClientMessage.FilteredReadAllEventsForwardCompleted>(psubDispatcher.AllForwardFilteredReader);
+			perSubscrBus.Subscribe<ClientMessage.DeleteStreamCompleted>(psubDispatcher.StreamDeleter);
+			perSubscrBus.Subscribe<IODispatcherDelayedMessage>(psubDispatcher);
+			perSubscrBus.Subscribe<ClientMessage.NotHandled>(psubDispatcher);
+			_mainBus.Subscribe<SystemMessage.StateChangeMessage>(perSubscrQueue);
+			_mainBus.Subscribe<TcpMessage.ConnectionClosed>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.CreatePersistentSubscriptionToStream>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.UpdatePersistentSubscriptionToStream>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.DeletePersistentSubscriptionToStream>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.CreatePersistentSubscriptionToAll>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.UpdatePersistentSubscriptionToAll>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.DeletePersistentSubscriptionToAll>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.ConnectToPersistentSubscriptionToStream>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.ConnectToPersistentSubscriptionToAll>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.UnsubscribeFromStream>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.PersistentSubscriptionAckEvents>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.PersistentSubscriptionNackEvents>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.ReplayParkedMessages>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.ReplayParkedMessage>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.TruncateParkedMessages>(perSubscrQueue);
+			_mainBus.Subscribe<ClientMessage.ReadNextNPersistentMessages>(perSubscrQueue);
+			_mainBus.Subscribe<StorageMessage.EventCommitted>(perSubscrQueue);
+			_mainBus.Subscribe<TelemetryMessage.Request>(perSubscrQueue);
+			_mainBus.Subscribe<MonitoringMessage.GetAllPersistentSubscriptionStats>(perSubscrQueue);
+			_mainBus.Subscribe<MonitoringMessage.GetStreamPersistentSubscriptionStats>(perSubscrQueue);
+			_mainBus.Subscribe<MonitoringMessage.GetPersistentSubscriptionStats>(perSubscrQueue);
+			_mainBus.Subscribe<SubscriptionMessage.PersistentSubscriptionTimerTick>(perSubscrQueue);
+			_mainBus.Subscribe<SubscriptionMessage.PersistentSubscriptionPushToClients>(perSubscrQueue);
+			_mainBus.Subscribe<SubscriptionMessage.PersistentSubscriptionsRestart>(perSubscrQueue);
 
-		//TODO CC can have multiple threads working on subscription if partition
-		var consumerStrategyRegistry = new PersistentSubscriptionConsumerStrategyRegistry(_mainQueue, _mainBus,
-			additionalPersistentSubscriptionConsumerStrategyFactories);
-		var persistentSubscription = new PersistentSubscriptionService<TStreamId>(perSubscrQueue, readIndex, psubDispatcher,
-			_mainQueue, consumerStrategyRegistry, trackers.PersistentSubscriptionTracker);
-		perSubscrBus.Subscribe<SystemMessage.BecomeShuttingDown>(persistentSubscription);
-		perSubscrBus.Subscribe<SystemMessage.BecomeLeader>(persistentSubscription);
-		perSubscrBus.Subscribe<SystemMessage.StateChangeMessage>(persistentSubscription);
-		perSubscrBus.Subscribe<TcpMessage.ConnectionClosed>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.ConnectToPersistentSubscriptionToStream>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.ConnectToPersistentSubscriptionToAll>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.UnsubscribeFromStream>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.PersistentSubscriptionAckEvents>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.PersistentSubscriptionNackEvents>(persistentSubscription);
-		perSubscrBus.Subscribe<StorageMessage.EventCommitted>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.CreatePersistentSubscriptionToStream>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.UpdatePersistentSubscriptionToStream>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.DeletePersistentSubscriptionToStream>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.CreatePersistentSubscriptionToAll>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.UpdatePersistentSubscriptionToAll>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.DeletePersistentSubscriptionToAll>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.ReplayParkedMessages>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.ReplayParkedMessage>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.TruncateParkedMessages>(persistentSubscription);
-		perSubscrBus.Subscribe<ClientMessage.ReadNextNPersistentMessages>(persistentSubscription);
-		perSubscrBus.Subscribe<MonitoringMessage.GetAllPersistentSubscriptionStats>(persistentSubscription);
-		perSubscrBus.Subscribe<MonitoringMessage.GetStreamPersistentSubscriptionStats>(persistentSubscription);
-		perSubscrBus.Subscribe<MonitoringMessage.GetPersistentSubscriptionStats>(persistentSubscription);
-		perSubscrBus.Subscribe<TelemetryMessage.Request>(persistentSubscription);
-		perSubscrBus.Subscribe<SubscriptionMessage.PersistentSubscriptionTimerTick>(persistentSubscription);
-		perSubscrBus.Subscribe<SubscriptionMessage.PersistentSubscriptionPushToClients>(persistentSubscription);
-		perSubscrBus.Subscribe<SubscriptionMessage.PersistentSubscriptionsRestart>(persistentSubscription);
+			//TODO CC can have multiple threads working on subscription if partition
+			var consumerStrategyRegistry = new PersistentSubscriptionConsumerStrategyRegistry(_mainQueue, _mainBus,
+				additionalPersistentSubscriptionConsumerStrategyFactories);
+			var persistentSubscription = new PersistentSubscriptionService<TStreamId>(perSubscrQueue, readIndex, psubDispatcher,
+				_mainQueue, consumerStrategyRegistry, trackers.PersistentSubscriptionTracker);
+			perSubscrBus.Subscribe<SystemMessage.BecomeShuttingDown>(persistentSubscription);
+			perSubscrBus.Subscribe<SystemMessage.BecomeLeader>(persistentSubscription);
+			perSubscrBus.Subscribe<SystemMessage.StateChangeMessage>(persistentSubscription);
+			perSubscrBus.Subscribe<TcpMessage.ConnectionClosed>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.ConnectToPersistentSubscriptionToStream>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.ConnectToPersistentSubscriptionToAll>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.UnsubscribeFromStream>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.PersistentSubscriptionAckEvents>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.PersistentSubscriptionNackEvents>(persistentSubscription);
+			perSubscrBus.Subscribe<StorageMessage.EventCommitted>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.CreatePersistentSubscriptionToStream>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.UpdatePersistentSubscriptionToStream>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.DeletePersistentSubscriptionToStream>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.CreatePersistentSubscriptionToAll>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.UpdatePersistentSubscriptionToAll>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.DeletePersistentSubscriptionToAll>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.ReplayParkedMessages>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.ReplayParkedMessage>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.TruncateParkedMessages>(persistentSubscription);
+			perSubscrBus.Subscribe<ClientMessage.ReadNextNPersistentMessages>(persistentSubscription);
+			perSubscrBus.Subscribe<MonitoringMessage.GetAllPersistentSubscriptionStats>(persistentSubscription);
+			perSubscrBus.Subscribe<MonitoringMessage.GetStreamPersistentSubscriptionStats>(persistentSubscription);
+			perSubscrBus.Subscribe<MonitoringMessage.GetPersistentSubscriptionStats>(persistentSubscription);
+			perSubscrBus.Subscribe<TelemetryMessage.Request>(persistentSubscription);
+			perSubscrBus.Subscribe<SubscriptionMessage.PersistentSubscriptionTimerTick>(persistentSubscription);
+			perSubscrBus.Subscribe<SubscriptionMessage.PersistentSubscriptionPushToClients>(persistentSubscription);
+			perSubscrBus.Subscribe<SubscriptionMessage.PersistentSubscriptionsRestart>(persistentSubscription);
+		} else {
+			PersistentSubscriptionsUnavailable.SubscribeTo(_mainBus);
+		}
 
 		// STORAGE SCAVENGER
 		var scavengerDispatcher = new IODispatcher(_mainQueue, _mainQueue);
@@ -1596,13 +1622,13 @@ public class ClusterVNode<TStreamId> :
 		var gossipSeedSource = (
 			options.Cluster.DiscoverViaDns,
 			options.Cluster.ClusterSize > 1,
-			options.Cluster.GossipSeed is { Length: > 0 }) switch {
+			options.Cluster.GetGossipSeed() is not []) switch {
 				(true, true, _) => (IGossipSeedSource)new DnsGossipSeedSource(options.Cluster.ClusterDns,
 					options.Cluster.ClusterGossipPort),
 				(false, true, false) => throw new InvalidConfigurationException(
 					"DNS discovery is disabled, but no gossip seed endpoints have been specified. "
 					+ "Specify gossip seeds using the `GossipSeed` option."),
-				_ => new KnownEndpointGossipSeedSource(options.Cluster.GossipSeed)
+				_ => new KnownEndpointGossipSeedSource(options.Cluster.GetGossipSeed())
 			};
 
 		var gossip = new NodeGossipService(
@@ -1662,7 +1688,7 @@ public class ClusterVNode<TStreamId> :
 					: options.Interface.NodePort,
 				ConnectionPoolCapacity = ESConsts.KPlaneConnectionPoolCapacity,
 				HeartbeatTimeout = TimeSpan.FromMilliseconds(options.KontrolPlane.KontrolPlaneAppointmentTimeoutMs),
-				ListenAddress = new IPEndPoint(options.Interface.NodeIp, options.KontrolPlane.KontrollerPort),
+				ListenAddress = new IPEndPoint(options.Interface.GetNodeIp(), options.KontrolPlane.KontrollerPort),
 				PublicAddress = raftPublicAddress, // other kplane nodes connect to this
 				LowerElectionTimeout = options.KontrolPlane.KontrolPlaneLowerElectionTimeoutMs,
 				UpperElectionTimeout = options.KontrolPlane.KontrolPlaneUpperElectionTimeoutMs,
@@ -1671,7 +1697,7 @@ public class ClusterVNode<TStreamId> :
 				// used only for bootstrapping the kplane on first startup
 				Nodes = isSingleNode
 					? []
-					: options.KontrolPlane.KontrolPlaneBootstrapSeed.ToImmutableHashSet().Add(raftPublicAddress),
+					: options.KontrolPlane.GetKontrolPlaneBootstrapSeed().ToImmutableHashSet().Add(raftPublicAddress),
 				PersistentStateRoot = kontrollerPath,
 				SnapshotDepth = ESConsts.KPlaneSnapshotDepth,
 				Tls = options.Application.TlsDisabled()
@@ -1738,7 +1764,7 @@ public class ClusterVNode<TStreamId> :
 			// Bootstrap only: the first AnnounceDatabaseNode response replaces this list with the Kontrol
 			// Plane's own and redirects to its leader. A node running a Kontroller adds itself, so it can
 			// bootstrap before any peer is up and the set is never empty even with no seed configured.
-			var kontrolPlaneNodes = new HashSet<EndPoint>(options.KontrolPlane.KontrolPlaneApiSeed);
+			var kontrolPlaneNodes = new HashSet<EndPoint>(options.KontrolPlane.GetKontrolPlaneApiSeed());
 			if (options.KontrolPlane.IsKontrolPlaneNode)
 				kontrolPlaneNodes.Add(memberInfoLite.HttpEndPoint);
 
@@ -1752,6 +1778,15 @@ public class ClusterVNode<TStreamId> :
 			};
 		}
 
+		var kontrolPlaneLifetime = _kontroller is null && _databaseManager is null
+			? null
+			: new KontrolPlaneLifetimeService(_mainQueue, _databaseManager, _kontroller);
+
+		if (kontrolPlaneLifetime is not null) {
+			_mainBus.Subscribe<SystemMessage.BecomeShuttingDown>(kontrolPlaneLifetime);
+		}
+
+		// misc
 		var clusterStateChangeListener = new ClusterMultipleVersionsLogger();
 		_mainBus.Subscribe<GossipMessage.GossipUpdated>(clusterStateChangeListener);
 
@@ -1858,16 +1893,13 @@ public class ClusterVNode<TStreamId> :
 
 			await storageWriter.Start(token);
 
-			if (_kontroller is not null)
-				await _kontroller.StartAsync(token);
-
-			if (_databaseManager is not null)
-				await _databaseManager.StartAsync(token);
+			if (kontrolPlaneLifetime is not null)
+				await kontrolPlaneLifetime.StartAsync(token);
 
 			_workersHandler.Start();
 			monitoringQueue.Start();
 			subscrQueue.Start();
-			perSubscrQueue.Start();
+			perSubscrQueue?.Start();
 			redactionQueue.Start();
 			dynamicCacheManager.Start();
 			_mainQueue.Publish(new SystemMessage.SystemInit());
@@ -1898,6 +1930,8 @@ public class ClusterVNode<TStreamId> :
 		var periodicLogging = new PeriodicallyLoggingService(_mainQueue, VersionInfo.Version, Log);
 		_mainBus.Subscribe<SystemMessage.SystemStart>(periodicLogging);
 		_mainBus.Subscribe<MonitoringMessage.CheckEsVersion>(periodicLogging);
+
+		releaseDbOnFailure.Constructed();
 	}
 
 	static long GenerateDatabaseTag() => Random.Shared.NextInt64(1, long.MaxValue);
@@ -1999,15 +2033,6 @@ public class ClusterVNode<TStreamId> :
 		if (Interlocked.Exchange(ref _stopCalled, 1) == 1) {
 			Log.Warning("Stop was already called.");
 			return;
-		}
-
-		if (_databaseManager is not null) {
-			await _databaseManager.StopAsync(cancellationToken);
-		}
-
-		if (_kontroller is not null) {
-			await _kontroller.StopAsync(cancellationToken);
-			await _kontroller.DisposeAsync();
 		}
 
 		_mainQueue.Publish(new ClientMessage.RequestShutdown(false, true));
@@ -2224,4 +2249,35 @@ file sealed class KontrollerSslOptions(
 
 	public override SslClientAuthenticationOptions CreateClientOptions(EndPoint serverAddress) =>
 		createClientOptions(serverAddress);
+}
+
+/// <summary>
+/// Lets go of the database a <see cref="ClusterVNode{TStreamId}"/> constructor had opened, unless the
+/// constructor got as far as <see cref="Constructed"/>: from then on the node closes it as it shuts down.
+/// </summary>
+file sealed class ReleaseDbOnFailure : IDisposable {
+	bool _constructed;
+
+	public ExclusiveDbLock Lock { get; set; }
+	public TFChunkDbConfig Config { get; set; }
+
+	public void Constructed() => _constructed = true;
+
+	public void Dispose() {
+		if (_constructed)
+			return;
+
+		if (Config is not null) {
+			Config.DatabaseTag.Close(flush: false);
+			Config.WriterCheckpoint.Close(flush: false);
+			Config.ChaserCheckpoint.Close(flush: false);
+			Config.EpochCheckpoint.Close(flush: false);
+			Config.TruncateCheckpoint.Close(flush: false);
+			Config.ProposalCheckpoint.Close(flush: false);
+			Config.StreamExistenceFilterCheckpoint.Close(flush: false);
+		}
+
+		// nothing was started that could still be writing, so the lock can go
+		Lock?.Dispose();
+	}
 }
