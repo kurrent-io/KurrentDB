@@ -28,13 +28,10 @@ public class KontrolPlaneLifetimeServiceTests {
 		}, kontroller: null);
 
 	[Fact]
-	public async Task reports_itself_initialized_as_it_starts_so_the_shutdown_waits_for_it() {
-		var sut = new KontrolPlaneLifetimeService(
-			new EnvelopePublisher(new ChannelEnvelope(_published)),
-			databaseManager: null,
-			kontroller: null);
-
-		await sut.StartAsync(CancellationToken.None);
+	public async Task reports_itself_initialized_before_starting_the_planes_so_a_failed_start_is_still_waited_for() {
+		// the Data Plane refuses to start with a cancelled token, so the start fails before any plane runs
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(
+			() => CreateSut().StartAsync(new CancellationToken(canceled: true)));
 
 		var initialized = Assert.IsType<SystemMessage.ServiceInitialized>(
 			await _published.Reader.ReadAsync().AsTask().WaitAsync(Timeout));
