@@ -1778,8 +1778,11 @@ public class ClusterVNode<TStreamId> :
 			};
 		}
 
-		if (_kontroller is not null || _databaseManager is not null) {
-			var kontrolPlaneLifetime = new KontrolPlaneLifetimeService(_mainQueue, _databaseManager, _kontroller);
+		var kontrolPlaneLifetime = _kontroller is null && _databaseManager is null
+			? null
+			: new KontrolPlaneLifetimeService(_mainQueue, _databaseManager, _kontroller);
+
+		if (kontrolPlaneLifetime is not null) {
 			_mainBus.Subscribe<SystemMessage.SystemInit>(kontrolPlaneLifetime);
 			_mainBus.Subscribe<SystemMessage.BecomeShuttingDown>(kontrolPlaneLifetime);
 		}
@@ -1891,11 +1894,8 @@ public class ClusterVNode<TStreamId> :
 
 			await storageWriter.Start(token);
 
-			if (_kontroller is not null)
-				await _kontroller.StartAsync(token);
-
-			if (_databaseManager is not null)
-				await _databaseManager.StartAsync(token);
+			if (kontrolPlaneLifetime is not null)
+				await kontrolPlaneLifetime.StartAsync(token);
 
 			_workersHandler.Start();
 			monitoringQueue.Start();

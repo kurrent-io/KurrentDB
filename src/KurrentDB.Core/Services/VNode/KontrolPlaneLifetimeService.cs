@@ -5,6 +5,7 @@
 
 using System;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using DotNext.Runtime.CompilerServices;
 using KurrentDB.Core.Bus;
@@ -15,8 +16,9 @@ using ILogger = Serilog.ILogger;
 
 namespace KurrentDB.Core.Services.VNode;
 
-// Shim to stop Data Plane and Kontrol Plane as a core service, so they stop once the node is
-// in state ShuttingDown, after the peripheral components (which need the planes if they want to flush).
+// Shim to start the Data Plane and Kontrol Plane as part of the node's startup, and to stop them as a core
+// service, so they stop once the node is in state ShuttingDown, after the peripheral components (which need
+// the planes if they want to flush).
 public sealed class KontrolPlaneLifetimeService(
 	IPublisher mainQueue,
 	DatabaseManager? databaseManager,
@@ -25,6 +27,15 @@ public sealed class KontrolPlaneLifetimeService(
 	IHandle<SystemMessage.BecomeShuttingDown> {
 
 	private static readonly ILogger Log = Serilog.Log.ForContext<KontrolPlaneLifetimeService>();
+
+	// Awaited by the node's startup, before SystemInit, so a failure to start aborts the startup.
+	public async Task StartAsync(CancellationToken token) {
+		if (kontroller is not null)
+			await kontroller.StartAsync(token);
+
+		if (databaseManager is not null)
+			await databaseManager.StartAsync(token);
+	}
 
 	public void Handle(SystemMessage.SystemInit message) {
 		mainQueue.Publish(new SystemMessage.ServiceInitialized(nameof(KontrolPlaneLifetimeService)));
