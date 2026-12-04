@@ -153,7 +153,10 @@ public class ClusterVNodeApp : IAsyncDisposable {
 
 		// add readiness probe and host options
 		builder.Services
-			.AddActivatedSingleton<NodeReadinessProbe>()
+			.AddActivatedSingleton<NodeReadinessProbe>(sp => new(
+				sp.GetRequiredService<ISubscriber>(),
+				// The Kontrol Plane appoints the leader after the system is ready
+				requireLeader: ServerOptions.ClusterIsUsingKontrolPlane))
 			.Configure<HostOptions>(host => {
 				host.ShutdownTimeout                    = ClusterVNode.ShutdownTimeout; // this should be configurable in the real world
 				host.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost;
@@ -161,7 +164,10 @@ public class ClusterVNodeApp : IAsyncDisposable {
 
 		// configure kestrel to use http2 and the grpc ports
 		builder.WebHost.ConfigureKestrel(kestrel => {
-			kestrel.ListenAnyIP(0, listen => {
+			// The Kontrol Plane and Data Plane services of the node call each other through the advertised node port,
+			// so it must be known in advance. Otherwise, a random port is used to avoid conflicts.
+			var port = ServerOptions.ClusterIsUsingKontrolPlane ? ServerOptions.Interface.NodePort : 0;
+			kestrel.ListenAnyIP(port, listen => {
 				KestrelHelpers.ConfigureHttpOptions(
 					listenOptions: listen,
 					hostedService: svc,
@@ -245,20 +251,37 @@ public class ClusterVNodeApp : IAsyncDisposable {
         GC.SuppressFinalize(this);
     }
 
-    sealed class NodeReadinessProbe : IHandle<SystemMessage.SystemReady> {
-        public NodeReadinessProbe(ISubscriber mainBus) {
+    sealed class NodeReadinessProbe : IHandle<SystemMessage.SystemReady>, IHandle<SystemMessage.BecomeLeader> {
+        // the number of the signals to wait for: the system is ready, and optionally the node becomes the leader
+        int _pendingSignals;
+
+        public NodeReadinessProbe(ISubscriber mainBus, bool requireLeader) {
             Ready   = new();
             MainBus = mainBus;
+            _pendingSignals = requireLeader ? 2 : 1;
+
             // subscribe immediately so we don't miss anything
-            MainBus.Subscribe(this);
+            MainBus.Subscribe<SystemMessage.SystemReady>(this);
+            if (requireLeader)
+                MainBus.Subscribe<SystemMessage.BecomeLeader>(this);
         }
 
         TaskCompletionSource Ready   { get; }
         ISubscriber          MainBus { get; }
 
 	    void IHandle<SystemMessage.SystemReady>.Handle(SystemMessage.SystemReady message) {
-            if (!Ready.Task.IsCompleted && Ready.TrySetResult())
-                MainBus.Unsubscribe(this);
+            MainBus.Unsubscribe<SystemMessage.SystemReady>(this);
+            Signal();
+        }
+
+	    void IHandle<SystemMessage.BecomeLeader>.Handle(SystemMessage.BecomeLeader message) {
+            MainBus.Unsubscribe<SystemMessage.BecomeLeader>(this);
+            Signal();
+        }
+
+        void Signal() {
+            if (Interlocked.Decrement(ref _pendingSignals) is 0)
+                Ready.TrySetResult();
         }
 
 	    public async ValueTask WaitUntilReadyAsync(TimeSpan timeout) {
@@ -272,7 +295,10 @@ public class ClusterVNodeApp : IAsyncDisposable {
                     $"Please check the logs for more details.");
 		    }
 		    finally {
-                if (!Ready.Task.IsCompletedSuccessfully) MainBus.Unsubscribe(this);
+                if (!Ready.Task.IsCompletedSuccessfully) {
+                    MainBus.Unsubscribe<SystemMessage.SystemReady>(this);
+                    MainBus.Unsubscribe<SystemMessage.BecomeLeader>(this);
+                }
 		    }
 	    }
     }

@@ -1,52 +1,145 @@
 // Copyright (c) Kurrent, Inc and/or licensed to Kurrent, Inc under one or more agreements.
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
+using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using KurrentDB.Protocol.V2.Leases;
 
 namespace KurrentDB.Api.Tests.Modules.Leases;
 
-// The test node uses the legacy elections mechanism, so the leases are not supported
+// The leases are supported when the cluster uses the Kontrol Plane
 public class LeasesServiceTests {
 	[ClassDataSource<KurrentContext>(Shared = SharedType.PerTestSession)]
 	public required KurrentContext KurrentContext { get; init; }
 
 	LeasesService.LeasesServiceClient LeasesClient => KurrentContext.LeasesClient;
 
-	const string LeaseName = "lease";
-	static readonly string OwnerId = Guid.NewGuid().ToString();
+	static readonly Duration TimeToLive = Duration.FromTimeSpan(TimeSpan.FromSeconds(30));
+
+	[Before(Test)]
+	public void SkipIfLegacyElections() =>
+		Skip.Unless(KurrentContext.NodeShim.NodeShimOptions.ClusterIsUsingKontrolPlane, "The cluster uses the legacy elections mechanism");
 
 	[Test]
-	public async ValueTask create_is_not_supported_with_legacy_elections(CancellationToken ct) =>
-		await AssertNotSupported(() => LeasesClient.CreateAsync(new() {
-			Name = LeaseName,
-			TimeToLive = Duration.FromTimeSpan(TimeSpan.FromSeconds(10)),
-		}, cancellationToken: ct).ResponseAsync);
+	public async ValueTask lease_lifecycle(CancellationToken ct) {
+		var name = NewLeaseName();
+		var owner1 = NewOwnerId();
+		var owner2 = NewOwnerId();
+
+		await LeasesClient.CreateAsync(new() {
+			Name = name,
+			TimeToLive = TimeToLive,
+			Metadata = ByteString.CopyFrom(1, 2),
+		}, cancellationToken: ct);
+
+		// acquisition returns the metadata and the fencing token
+		var acquired = await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct);
+		await Assert.That(acquired.Metadata).IsEqualTo(ByteString.CopyFrom(1, 2));
+		await Assert.That(acquired.Lease.RemainingTime.ToTimeSpan()).IsGreaterThan(TimeSpan.Zero);
+		var version = acquired.Lease.Version;
+
+		// renewal without the metadata keeps the version
+		var renewed = await LeasesClient.RenewAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct);
+		await Assert.That(renewed.Lease.Version).IsEqualTo(version);
+
+		// renewal with the metadata increments the version
+		renewed = await LeasesClient.RenewAsync(new() {
+			Name = name,
+			OwnerId = owner1,
+			Metadata = ByteString.CopyFrom(3),
+		}, cancellationToken: ct);
+		await Assert.That(renewed.Lease.Version).IsGreaterThan(version);
+		version = renewed.Lease.Version;
+
+		// the lease is held, so another owner cannot acquire it
+		await AssertError(StatusCode.FailedPrecondition,
+			() => LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner2 }, cancellationToken: ct).ResponseAsync);
+
+		// the released lease can be acquired by another owner immediately, with the updated metadata
+		await LeasesClient.ReleaseAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct);
+		acquired = await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner2 }, cancellationToken: ct);
+		await Assert.That(acquired.Metadata).IsEqualTo(ByteString.CopyFrom(3));
+		await Assert.That(acquired.Lease.Version).IsGreaterThan(version);
+
+		// the previous owner doesn't hold the lease anymore
+		await AssertError(StatusCode.FailedPrecondition,
+			() => LeasesClient.RenewAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct).ResponseAsync);
+		await AssertError(StatusCode.FailedPrecondition,
+			() => LeasesClient.ReleaseAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct).ResponseAsync);
+
+		// the lease can be deleted regardless of its owner
+		await LeasesClient.DeleteAsync(new() { Name = name }, cancellationToken: ct);
+		await AssertError(StatusCode.FailedPrecondition,
+			() => LeasesClient.RenewAsync(new() { Name = name, OwnerId = owner2 }, cancellationToken: ct).ResponseAsync);
+	}
 
 	[Test]
-	public async ValueTask delete_is_not_supported_with_legacy_elections(CancellationToken ct) =>
-		await AssertNotSupported(() => LeasesClient.DeleteAsync(new() { Name = LeaseName }, cancellationToken: ct).ResponseAsync);
+	public async ValueTask create_fails_when_lease_already_exists(CancellationToken ct) {
+		var name = NewLeaseName();
+		await LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct);
+
+		await AssertError(StatusCode.AlreadyExists,
+			() => LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct).ResponseAsync);
+	}
 
 	[Test]
-	public async ValueTask acquire_is_not_supported_with_legacy_elections(CancellationToken ct) =>
-		await AssertNotSupported(() => LeasesClient.AcquireAsync(new() { Name = LeaseName, OwnerId = OwnerId }, cancellationToken: ct).ResponseAsync);
+	public async ValueTask create_fails_when_time_to_live_is_too_small(CancellationToken ct) =>
+		await AssertError(StatusCode.InvalidArgument,
+			() => LeasesClient.CreateAsync(new() {
+				Name = NewLeaseName(),
+				TimeToLive = Duration.FromTimeSpan(TimeSpan.FromMilliseconds(1)),
+			}, cancellationToken: ct).ResponseAsync);
 
 	[Test]
-	public async ValueTask renew_is_not_supported_with_legacy_elections(CancellationToken ct) =>
-		await AssertNotSupported(() => LeasesClient.RenewAsync(new() { Name = LeaseName, OwnerId = OwnerId }, cancellationToken: ct).ResponseAsync);
+	public async ValueTask delete_fails_when_lease_not_found(CancellationToken ct) =>
+		await AssertError(StatusCode.NotFound,
+			() => LeasesClient.DeleteAsync(new() { Name = NewLeaseName() }, cancellationToken: ct).ResponseAsync);
 
 	[Test]
-	public async ValueTask release_is_not_supported_with_legacy_elections(CancellationToken ct) =>
-		await AssertNotSupported(() => LeasesClient.ReleaseAsync(new() { Name = LeaseName, OwnerId = OwnerId }, cancellationToken: ct).ResponseAsync);
+	public async ValueTask acquire_fails_when_lease_not_found(CancellationToken ct) =>
+		await AssertError(StatusCode.FailedPrecondition,
+			() => LeasesClient.AcquireAsync(new() { Name = NewLeaseName(), OwnerId = NewOwnerId() }, cancellationToken: ct).ResponseAsync);
 
-	// The support is checked before the validation, so the invalid request reports the same error
 	[Test]
-	public async ValueTask invalid_request_is_not_supported_with_legacy_elections(CancellationToken ct) =>
-		await AssertNotSupported(() => LeasesClient.AcquireAsync(new(), cancellationToken: ct).ResponseAsync);
+	public async ValueTask acquire_fails_when_owner_id_is_invalid(CancellationToken ct) =>
+		await AssertError(StatusCode.InvalidArgument,
+			() => LeasesClient.AcquireAsync(new() { Name = NewLeaseName(), OwnerId = "not-a-guid" }, cancellationToken: ct).ResponseAsync);
 
-	static async Task AssertNotSupported(Func<Task> call) {
+	[Test]
+	public async ValueTask expired_lease_can_be_acquired_by_another_owner(CancellationToken ct) {
+		var name = NewLeaseName();
+		var owner1 = NewOwnerId();
+		var owner2 = NewOwnerId();
+
+		await LeasesClient.CreateAsync(new() {
+			Name = name,
+			TimeToLive = Duration.FromTimeSpan(TimeSpan.FromSeconds(3)),
+		}, cancellationToken: ct);
+		var acquired = await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct);
+
+		// the first owner doesn't renew the lease, so it expires eventually
+		AcquireLeaseResponse takenOver;
+		while (true) {
+			try {
+				takenOver = await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner2 }, cancellationToken: ct);
+				break;
+			} catch (RpcException e) when (e.StatusCode is StatusCode.FailedPrecondition) {
+				await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+			}
+		}
+
+		await Assert.That(takenOver.Lease.Version).IsGreaterThan(acquired.Lease.Version);
+		await AssertError(StatusCode.FailedPrecondition,
+			() => LeasesClient.RenewAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct).ResponseAsync);
+	}
+
+	static string NewLeaseName() => $"lease-{Guid.NewGuid():N}";
+
+	static string NewOwnerId() => Guid.NewGuid().ToString();
+
+	static async Task AssertError(StatusCode expected, Func<Task> call) {
 		var ex = await Assert.That(call).Throws<RpcException>();
-		await Assert.That(ex!.Status.StatusCode).IsEqualTo(StatusCode.Unimplemented);
+		await Assert.That(ex!.Status.StatusCode).IsEqualTo(expected);
 	}
 }
