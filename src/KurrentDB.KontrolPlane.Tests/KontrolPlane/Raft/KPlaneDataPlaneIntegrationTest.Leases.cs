@@ -46,7 +46,7 @@ partial class KPlaneDataPlaneIntegrationTest {
 			Assert.True(await leases.TryReleaseAsync(leaseId, owner2, TestToken));
 
 			// the metadata assigned to the consumer is written by the next renewal that increments the version
-			await using (var consumer = leases.GetLease(leaseId)) {
+			await using (var consumer = leases.GetLease(leaseId, isReadOnlyMetadata: false)) {
 				Assert.True(await consumer.TryAcquireAsync(TestToken));
 				var version = consumer.Version;
 				Assert.True(await consumer.TryRenewAsync(TestToken));
