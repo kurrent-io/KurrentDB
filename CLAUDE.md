@@ -28,6 +28,10 @@ Detailed reference docs live in `.claude/docs/` — fetch them when working in a
 - HTTP/gRPC: 2113, Internal TCP: 1112
 - Admin UI: `https://localhost:2113` (`--dev` serves HTTPS with dev certificates)
 
+## DotNext
+
+DotNext publishes skills for its core, memory, threading and concurrency APIs at https://github.com/dotnet/dotNext/tree/master/ai/plugins/dotnext-skills/skills.
+
 ## Architecture (Summary)
 
 KurrentDB is an event-native database. .NET 10.0, 90+ projects, plugin-based architecture.
@@ -60,7 +64,7 @@ Uses `ISystemClient` for writes (not raw `IPublisher`), `IReadStrategy` for read
 
 - `TcsEnvelope<T>` (`KurrentDB.Core.Messaging`): Safe async await for bus responses
 - `AsyncExclusiveLock` (DotNext): Ensure only one operation in flight (e.g., checkpointing)
-- `[AsyncMethodBuilder(typeof(SpawningAsyncTaskMethodBuilder))]` (DotNext): Start the async method on the thread pool instead of synchronously on the caller, without capturing the caller's sync context. Use for background loops.
+- `[AsyncMethodBuilder(typeof(SpawningAsyncTaskMethodBuilder))]` (DotNext): Start the async method on the thread pool instead of synchronously on the caller, without capturing the caller's sync context. Use it whenever none of the method should run on the caller's thread. Prefer it to wrapping the call in `Task.Run`.
 
 ### Lifecycle Rules
 
