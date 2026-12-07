@@ -51,6 +51,7 @@ public class with_dns_discovery_disabled_and_no_gossip_seeds<TLogFormat, TStream
 			.RunInMemory();
 		try {
 			_ = new ClusterVNode<TStreamId>(_options, LogFormatHelper<TLogFormat, TStreamId>.LogFormatFactory,
+				out _,
 				certificateProvider: new OptionsCertificateProvider());
 		} catch (Exception e) {
 			_caughtException = e;

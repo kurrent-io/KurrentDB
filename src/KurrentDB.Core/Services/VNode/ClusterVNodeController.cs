@@ -88,8 +88,6 @@ public sealed class ClusterVNodeController<TStreamId> : ClusterVNodeController {
 	private readonly Dictionary<string, ServiceState> _initializedServices = [];
 	private bool _publishedSystemStart;
 
-	private bool _exitProcessOnShutdown;
-
 	public ClusterVNodeController(
 		QueueStatsManager statsManager,
 		Trackers trackers,
@@ -712,7 +710,6 @@ public sealed class ClusterVNodeController<TStreamId> : ClusterVNodeController {
 
 		Log.Information("========== [{httpEndPoint}] IS SHUTTING DOWN...", _nodeInfo.HttpEndPoint);
 		_leadershipCorrelator.ResetLeader();
-		_exitProcessOnShutdown = message.ExitProcess;
 		State = VNodeState.ShuttingDown;
 		_mainQueue.Publish(TimerMessage.Schedule.Create(ShutdownTimeout, _publishEnvelope,
 			new SystemMessage.ShutdownTimeout()));
@@ -733,10 +730,6 @@ public sealed class ClusterVNodeController<TStreamId> : ClusterVNodeController {
 			_mainQueue.RequestStop();
 		} catch (Exception exc) {
 			Log.Error(exc, "Error when stopping workers/main queue.");
-		}
-
-		if (_exitProcessOnShutdown) {
-			Application.Exit(ExitCode.Success, "Shutdown and exit from process was requested.");
 		}
 	}
 

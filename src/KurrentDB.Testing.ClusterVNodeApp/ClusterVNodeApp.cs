@@ -58,6 +58,8 @@ public class ClusterVNodeApp : IAsyncDisposable {
 	}
 
 	long _started;
+	readonly CancellationToken _stopRequested;
+	Task _webStarted = Task.CompletedTask;
 
     CertificateProvider ConfigureCertificateProvider(ClusterVNodeOptions options) {
         return new OptionsCertificateProvider();
@@ -122,7 +124,8 @@ public class ClusterVNodeApp : IAsyncDisposable {
 		var svc = new ClusterVNodeHostedService(
             ServerOptions,
             ConfigureCertificateProvider(ServerOptions),
-            ServerOptions.ConfigurationRoot);
+            ServerOptions.ConfigurationRoot,
+            out _stopRequested);
 
 		var builder = WebApplication.CreateSlimBuilder();
 
@@ -225,13 +228,23 @@ public class ClusterVNodeApp : IAsyncDisposable {
 
 	    Logger.LogDebug("Server starting...");
 
-        _ = Web.StartAsync();
+        _webStarted = Web.StartAsync();
+
+        // registered once the start is under way, so a request that came while the node was starting, before
+        // Web.StartAsync returned, still waits for the start to finish
+        _stopRequested.Register(() => _ = StopOnceStartedAsync());
 
 	    await Web.Services
 	        .GetRequiredService<NodeReadinessProbe>()
 	        .WaitUntilReadyAsync(readinessTimeout ?? TimeSpan.FromSeconds(10));
 
         Logger.LogDebug("Server ready");
+    }
+
+    // a request to stop that comes while the host is starting waits for the start to finish
+    async Task StopOnceStartedAsync() {
+        await _webStarted;
+        await Web.StopAsync();
     }
 
     protected virtual ValueTask DisposeAsyncCore() => ValueTask.CompletedTask;

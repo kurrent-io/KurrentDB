@@ -148,9 +148,9 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 		?? throw new InvalidOperationException("The embedded database has not been started.");
 
 	/// <summary>
-	/// Completes successfully once <see cref="StopAsync"/> or <see cref="DisposeAsync"/> has stopped the
-	/// database, or once the node has shut itself down cleanly, for example when asked to through its HTTP API.
-	/// Faults if it failed to start, or if the node asks to exit with an error, for example on a fatal storage error.
+	/// Completes successfully once the database has stopped: through <see cref="StopAsync"/> or
+	/// <see cref="DisposeAsync"/>, or because the node was asked to stop, for example through its HTTP API.
+	/// Faults if it failed to start (including when the node was asked to stop while starting), or if the node asks to exit with an error, for example on a fatal storage error.
 	/// TODO: at the moment the node will carry on running until it is stopped/disposed by the host application.
 	/// TODO: at the moment license error also counts as successful completion but shouldn't
 	/// </summary>
@@ -255,9 +255,11 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 
 			// opening the database is synchronous and can take a while, and there is no reason to make
 			// the caller's thread wait through it
+			var stopRequested = CancellationToken.None;
 			_hostedService = await Task.Run(
-				() => new ClusterVNodeHostedService(ClusterVNodeOptions, certificateProvider, _configuration),
+				() => new ClusterVNodeHostedService(ClusterVNodeOptions, certificateProvider, _configuration, out stopRequested),
 				cancellationToken);
+			stopRequested.Register(() => _ = StopAsync());
 
 			_web = BuildWebApplication(_options, _configuration, _hostedService);
 
@@ -270,11 +272,19 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 			UnixDomainSocket.RestrictToOwner(UnixSocketPath);
 
 			// a node that exits while starting fails the start now rather than at the timeout, even when
-			// it exits cleanly, as it does after truncating the database
+			// it exits cleanly, as it does after truncating the database. So does one asked to stop: the stop
+			// registered above waits for the start to let go of the lifecycle lock
+			var stopRequestedWhileStarting = Task.Delay(Timeout.InfiniteTimeSpan, stopRequested);
 			var completedTask = await Task.WhenAny([
 				readiness.WaitAsync(_options.StartupTimeout, cancellationToken),
 				Completion,
+				stopRequestedWhileStarting,
 			]);
+
+			if (completedTask == stopRequestedWhileStarting) {
+				throw new InvalidOperationException(
+					"The embedded database was asked to stop while it was starting. See the log for why.");
+			}
 
 			await completedTask;
 
@@ -387,10 +397,8 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 	/// Stops the node, assuming <see cref="_lifecycle"/> is held, and waits for it to finish.
 	/// </summary>
 	/// <remarks>
-	/// The node honours one stop and one only: a second <see cref="ClusterVNode.StopAsync"/> logs a warning
-	/// and returns straight away, without waiting for the first to finish. So the shutdown is started once
-	/// and kept, and every later caller waits on that same task rather than asking again and being told
-	/// nothing is left to do.
+	/// The host has no guard against being stopped twice at once, so the shutdown is started once and kept,
+	/// and every later caller waits on that same task rather than stopping the host again.
 	///
 	/// The caller's token bounds the wait, not the shutdown. A node that has begun shutting down cannot be
 	/// made to carry on, and abandoning the host mid-shutdown would leave disposal free to close the

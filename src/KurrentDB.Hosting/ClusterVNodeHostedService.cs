@@ -48,7 +48,12 @@ public class ClusterVNodeHostedService : IHostedService {
 
 	public ClusterVNode Node { get; }
 
-	public ClusterVNodeHostedService(ClusterVNodeOptions options, CertificateProvider certificateProvider, IConfiguration configuration) {
+	public ClusterVNodeHostedService(
+		ClusterVNodeOptions options,
+		CertificateProvider certificateProvider,
+		IConfiguration configuration,
+		out CancellationToken stopRequested) {
+
 		ArgumentNullException.ThrowIfNull(options);
 
 		options = LoadSubsystemsPlugins(options);
@@ -104,7 +109,7 @@ public class ClusterVNodeHostedService : IHostedService {
 				}
 
 				var logFormatFactory = new LogV2FormatAbstractorFactory();
-				var node = ClusterVNode.Create(_options, logFormatFactory, GetAuthenticationProviderFactory(),
+				var node = ClusterVNode.Create(_options, logFormatFactory, out stopRequested, GetAuthenticationProviderFactory(),
 					authProviderFactory,
 					virtualStreamReader,
 					secondaryIndexReaders,

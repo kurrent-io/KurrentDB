@@ -29,6 +29,7 @@ public abstract class specification_with_bare_vnode<TLogFormat, TStreamId> : IPu
 			.Secure(new X509Certificate2Collection(ssl_connections.GetRootCertificate()),
 				ssl_connections.GetServerCertificate());
 		_node = new ClusterVNode<TStreamId>(options, logFormatFactory,
+			out var stopRequested,
 			new AuthenticationProviderFactory(
 				c => new InternalAuthenticationProviderFactory(c, options.DefaultUser)),
 			new AuthorizationProviderFactory(c => new InternalAuthorizationProviderFactory(
@@ -37,6 +38,7 @@ public abstract class specification_with_bare_vnode<TLogFormat, TStreamId> : IPu
 					options.Application.AllowAnonymousStreamAccess,
 					options.Application.OverrideAnonymousEndpointAccessForGossip).Create(c.MainQueue)]))),
 			certificateProvider: new OptionsCertificateProvider());
+		stopRequested.Register(() => _ = _node.StopAsync());
 
 		var builder = WebApplication.CreateBuilder();
 		_node.Startup.ConfigureServices(builder.Services);

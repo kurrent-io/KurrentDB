@@ -99,7 +99,7 @@ try {
 	});
 
 	options = options.RegisterNonTrimmablePlugins();
-	var hostedService = new ClusterVNodeHostedService(options, certificateProvider, configuration);
+	var hostedService = new ClusterVNodeHostedService(options, certificateProvider, configuration, out var stopRequested);
 	await Run(hostedService);
 
 	return await exitCodeSource.Task;
@@ -153,7 +153,10 @@ try {
 			using var sigint = LogStopSignal(PosixSignal.SIGINT);
 			using var sigquit = LogStopSignal(PosixSignal.SIGQUIT);
 
-			await app.WaitForShutdownAsync(token);
+			// not passed to StartAsync, so a request to stop that comes during startup stops the host once it has
+			// started rather than abandoning the start
+			using var stopping = CancellationTokenSource.CreateLinkedTokenSource(token, stopRequested);
+			await app.WaitForShutdownAsync(stopping.Token);
 
 			exitCodeSource.TrySetResult(0);
 		} catch (OperationCanceledException) {

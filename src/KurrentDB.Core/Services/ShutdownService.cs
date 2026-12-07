@@ -14,7 +14,7 @@ namespace KurrentDB.Core.Services;
 // This intercepts the ShutdownRequest and shuts down Peripheral Services before shutting down the Core.
 // todo: later we can move the logic that tracks the core service shutdown into here, and also subsystems shutdown.
 public class ShutdownService :
-	IHandle<ClientMessage.RequestShutdown>,
+	IHandle<SystemMessage.StartShutdown>,
 	IHandle<SystemMessage.RegisterForGracefulTermination>,
 	IHandle<SystemMessage.ComponentTerminated>,
 	IHandle<SystemMessage.PeripheralShutdownTimeout> {
@@ -26,9 +26,6 @@ public class ShutdownService :
 	private readonly VNodeInfo _nodeInfo;
 	private readonly Dictionary<string, Action> _shutdownActions = [];
 	private readonly TimeSpan _shutdownTimeout;
-
-	private bool _exitProcess;
-	private bool _shutdownHttp;
 
 	enum State {
 		Running,
@@ -57,14 +54,11 @@ public class ShutdownService :
 			message.ComponentName);
 	}
 
-	public void Handle(ClientMessage.RequestShutdown message) {
+	public void Handle(SystemMessage.StartShutdown message) {
 		if (_state is not State.Running) {
-			Log.Debug("Ignored request shutdown message because the server is already shutting down");
+			Log.Debug("Ignored start shutdown message because the server is already shutting down");
 			return;
 		}
-
-		_exitProcess = message.ExitProcess;
-		_shutdownHttp = message.ShutdownHttp;
 
 		if (_shutdownActions.Count == 0) {
 			ShutDownCore();
@@ -117,7 +111,7 @@ public class ShutdownService :
 		_state = State.ShuttingDownCore;
 		_mainQueue.Publish(new SystemMessage.BecomeShuttingDown(
 			correlationId: Guid.NewGuid(),
-			exitProcess: _exitProcess,
-			shutdownHttp: _shutdownHttp));
+			exitProcess: false,
+			shutdownHttp: true));
 	}
 }
