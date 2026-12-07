@@ -24,8 +24,10 @@ partial class Enumerator {
 	public sealed class ReadLogEventsSync : IEnumerator<ReadResponse> {
 		private readonly IPublisher _bus;
 		private readonly ClaimsPrincipal _user;
-		private readonly SemaphoreSlim _semaphore;
 		private readonly Channel<ReadResponse> _channel;
+
+		// TryWrite fails forever once the channel is completed, so OnMessage must stop retrying after disposal.
+		private volatile bool _disposed;
 
 		private ReadResponse _current;
 
@@ -55,7 +57,6 @@ partial class Enumerator {
 		public ReadLogEventsSync(IPublisher bus, long[] logPositions, ClaimsPrincipal user) {
 			_bus = bus ?? throw new ArgumentNullException(nameof(bus));
 			_user = user;
-			_semaphore = new(1, 1);
 			_channel = Channel.CreateBounded<ReadResponse>(DefaultCatchUpChannelOptions);
 
 			Read(logPositions);
@@ -65,11 +66,14 @@ partial class Enumerator {
 			Guid correlationId = Guid.NewGuid();
 
 			_bus.Publish(new ClientMessage.ReadLogEvents(
-				correlationId, correlationId, new ContinuationEnvelope(OnMessage, _semaphore, CancellationToken.None),
+				correlationId, correlationId, new ContinuationEnvelope(OnMessage, CancellationToken.None),
 				logPositions, _user, replyOnExpired: true, expires: ClientMessage.ReadRequestMessage.NeverExpires, cancellationToken: CancellationToken.None));
 			return;
 
 			Task OnMessage(Message message, CancellationToken ct) {
+				if (_disposed)
+					return Task.CompletedTask;
+
 				if (message is ClientMessage.NotHandled notHandled && TryHandleNotHandled(notHandled, out var ex)) {
 					_channel.Writer.TryComplete(ex);
 					return Task.CompletedTask;
@@ -84,6 +88,9 @@ partial class Enumerator {
 					case ReadEventResult.Success:
 						foreach (var @event in completed.Records) {
 							while (!_channel.Writer.TryWrite(new ReadResponse.EventReceived(@event))) {
+								if (_disposed)
+									return Task.CompletedTask;
+
 								Thread.Sleep(1);
 							}
 						}
@@ -101,7 +108,7 @@ partial class Enumerator {
 		}
 
 		public void Dispose() {
-			_semaphore.Dispose();
+			_disposed = true;
 			_channel.Writer.TryComplete();
 		}
 	}

@@ -39,7 +39,7 @@ partial class Enumerator {
 			bool excludeStart,
 			Func<Message, CancellationToken, Task> onMessage
 		) => new(
-			correlationId, correlationId, new ContinuationEnvelope(onMessage, Semaphore, CancellationToken),
+			correlationId, correlationId, new ContinuationEnvelope(onMessage, CancellationToken),
 			IndexName, commitPosition, preparePosition, excludeStart, (int)Math.Min(DefaultIndexReadSize, MaxCount),
 			RequiresLeader, null, User,
 			replyOnExpired: true,
@@ -66,7 +66,7 @@ partial class Enumerator {
 			bool excludeStart,
 			Func<Message, CancellationToken, Task> onMessage
 		) => new(
-			correlationId, correlationId, new ContinuationEnvelope(onMessage, Semaphore, CancellationToken),
+			correlationId, correlationId, new ContinuationEnvelope(onMessage, CancellationToken),
 			IndexName, commitPosition, preparePosition, excludeStart, (int)Math.Min(DefaultIndexReadSize, MaxCount),
 			RequiresLeader, null, User,
 			replyOnExpired: true,
@@ -84,7 +84,6 @@ partial class Enumerator {
 		protected readonly bool RequiresLeader;
 		protected readonly IExpiryStrategy ExpiryStrategy;
 		protected readonly CancellationToken CancellationToken;
-		protected readonly SemaphoreSlim Semaphore = new(1, 1);
 		private readonly IPublisher _bus;
 		private readonly Channel<ReadResponse> _channel = Channel.CreateBounded<ReadResponse>(DefaultCatchUpChannelOptions);
 
