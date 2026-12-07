@@ -8,7 +8,8 @@ namespace KurrentDB.KontrolPlane.Transport.Grpc;
 // The client of the leases provided by the Kontrol Plane:
 // - All the methods automatically discover the Kontrol Plane leader and retry the request on it, so they never throw
 //   network-related exceptions. As a consequence, the request can be executed more than once if the response is lost.
-// - InvalidArgument status is not retried, it's reported as ArgumentException.
+// - InvalidArgument and ResourceExhausted (the message exceeds the size limit) statuses are not retried,
+//   they're reported as ArgumentException.
 // - The remaining time of the lease must be measured from the moment the method was called, because the request
 //   can be retried several times.
 partial class GrpcKontrolPlaneClient : ILeaseProvider {

@@ -88,6 +88,19 @@ public class GrpcKontrolPlaneClientTests {
 		Assert.Equal(1, nodeB.Service.AcquireLeaseCallCount);
 	}
 
+	[Fact]
+	public async Task TryAddLeaseAsync_does_not_retry_oversized_request() {
+		await using var nodeA = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+		await using var nodeB = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2114));
+
+		using var client = CreateClient(seed: nodeA.Address, nodeA, nodeB);
+
+		// the metadata exceeds the default gRPC receive limit (4 MiB) of the node
+		var metadata = new byte[5 * 1024 * 1024];
+		await Assert.ThrowsAsync<ArgumentException>(
+			() => client.LeaseProvider.TryAddAsync("lease", TimeSpan.FromSeconds(10), metadata, TestToken).AsTask());
+	}
+
 	private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
 	private static GrpcKontrolPlaneClient CreateClient(EndPoint seed, params IEnumerable<KontrollerNode> nodes) =>

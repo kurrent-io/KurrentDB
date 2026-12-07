@@ -139,8 +139,9 @@ public abstract partial class GrpcKontrolPlaneClient : Disposable, IKontrolPlane
 
 				// Otherwise, change the address and try again
 				currentAddress = MarkAsUnavailable(currentAddress, address.ToEndPoint());
-			} catch (RpcException e) when (e.StatusCode is StatusCode.InvalidArgument) {
-				// retry doesn't help
+			} catch (RpcException e) when (e.StatusCode is StatusCode.InvalidArgument or StatusCode.ResourceExhausted) {
+				// retry doesn't help. ResourceExhausted is reported by gRPC when the message exceeds the size limit,
+				// e.g., the lease metadata is too large
 				throw new ArgumentException(e.Status.Detail, e);
 			} catch (RpcException) {
 				currentAddress = MarkAsUnavailable(currentAddress, newAddress: null);
