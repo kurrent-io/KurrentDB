@@ -92,6 +92,19 @@ public class LeasesServiceTests {
 			}, cancellationToken: ct).ResponseAsync);
 
 	[Test]
+	[Arguments(0L, 0)]
+	[Arguments(-30L, 0)]
+	[Arguments(30L, -1)]
+	[Arguments(30L, 1_000_000_000)]
+	[Arguments(Duration.MaxSeconds + 1, 0)]
+	public async ValueTask create_fails_when_time_to_live_is_not_positive_normalized_duration(long seconds, int nanos, CancellationToken ct) =>
+		await AssertError(StatusCode.InvalidArgument,
+			() => LeasesClient.CreateAsync(new() {
+				Name = NewLeaseName(),
+				TimeToLive = new Duration { Seconds = seconds, Nanos = nanos },
+			}, cancellationToken: ct).ResponseAsync);
+
+	[Test]
 	public async ValueTask delete_fails_when_lease_not_found(CancellationToken ct) =>
 		await AssertError(StatusCode.NotFound,
 			() => LeasesClient.DeleteAsync(new() { Name = NewLeaseName() }, cancellationToken: ct).ResponseAsync);

@@ -2,6 +2,7 @@
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
 using FluentValidation;
+using Google.Protobuf.WellKnownTypes;
 using KurrentDB.Api.Infrastructure.Grpc.Validation;
 using KurrentDB.Protocol.V2.Leases;
 
@@ -14,10 +15,12 @@ class CreateLeaseValidator : RequestValidator<CreateLeaseRequest> {
 		RuleFor(x => x.Name)
 			.SetValidator(LeaseNameValidator.Instance);
 
-		// The minimum value is validated by the lease provider
+		// The duration must be normalized, otherwise ToTimeSpan() throws. The positive normalized duration
+		// has non-negative components within their bounds. The minimum value is validated by the lease provider.
 		RuleFor(x => x.TimeToLive)
-			.Must(ttl => ttl is not null && ttl.ToTimeSpan() > TimeSpan.Zero)
-			.WithMessage("{PropertyName} must be positive.")
+			.Must(ttl => ttl is { Seconds: >= 0 and <= Duration.MaxSeconds, Nanos: >= 0 and < Duration.NanosecondsPerSecond }
+			             && (ttl.Seconds > 0 || ttl.Nanos > 0))
+			.WithMessage("{PropertyName} must be a positive normalized duration.")
 			.WithName("Time to live");
 	}
 }
