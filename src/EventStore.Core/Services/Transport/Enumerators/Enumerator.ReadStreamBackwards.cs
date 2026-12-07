@@ -26,7 +26,6 @@ partial class Enumerator {
 		private readonly DateTime _deadline;
 		private readonly uint _compatibility;
 		private readonly CancellationToken _cancellationToken;
-		private readonly SemaphoreSlim _semaphore;
 		private readonly Channel<ReadResponse> _channel;
 
 		private ReadResponse _current;
@@ -52,7 +51,6 @@ partial class Enumerator {
 			_deadline = deadline;
 			_compatibility = compatibility;
 			_cancellationToken = cancellationToken;
-			_semaphore = new SemaphoreSlim(1, 1);
 			_channel = Channel.CreateBounded<ReadResponse>(BoundedChannelOptions);
 
 			ReadPage(startRevision);
@@ -77,7 +75,7 @@ partial class Enumerator {
 			Guid correlationId = Guid.NewGuid();
 
 			_bus.Publish(new ClientMessage.ReadStreamEventsBackward(
-				correlationId, correlationId, new ContinuationEnvelope(OnMessage, _semaphore, _cancellationToken),
+				correlationId, correlationId, new ContinuationEnvelope(OnMessage, _cancellationToken),
 				_streamName, startRevision.ToInt64(), (int)Math.Min(ReadBatchSize, _maxCount), _resolveLinks,
 				_requiresLeader, null, _user, _deadline,
 				cancellationToken: _cancellationToken));
