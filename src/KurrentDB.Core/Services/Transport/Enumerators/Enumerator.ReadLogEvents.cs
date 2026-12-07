@@ -26,6 +26,9 @@ partial class Enumerator {
 		private readonly ClaimsPrincipal _user;
 		private readonly Channel<ReadResponse> _channel;
 
+		// TryWrite fails forever once the channel is completed, so OnMessage must stop retrying after disposal.
+		private volatile bool _disposed;
+
 		private ReadResponse _current;
 
 		public bool MoveNext() {
@@ -68,6 +71,9 @@ partial class Enumerator {
 			return;
 
 			Task OnMessage(Message message, CancellationToken ct) {
+				if (_disposed)
+					return Task.CompletedTask;
+
 				if (message is ClientMessage.NotHandled notHandled && TryHandleNotHandled(notHandled, out var ex)) {
 					_channel.Writer.TryComplete(ex);
 					return Task.CompletedTask;
@@ -82,6 +88,9 @@ partial class Enumerator {
 					case ReadEventResult.Success:
 						foreach (var @event in completed.Records) {
 							while (!_channel.Writer.TryWrite(new ReadResponse.EventReceived(@event))) {
+								if (_disposed)
+									return Task.CompletedTask;
+
 								Thread.Sleep(1);
 							}
 						}
@@ -99,6 +108,7 @@ partial class Enumerator {
 		}
 
 		public void Dispose() {
+			_disposed = true;
 			_channel.Writer.TryComplete();
 		}
 	}
