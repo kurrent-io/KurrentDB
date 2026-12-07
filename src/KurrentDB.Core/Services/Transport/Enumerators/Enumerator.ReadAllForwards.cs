@@ -26,7 +26,6 @@ partial class Enumerator {
 		private readonly bool _requiresLeader;
 		private readonly IExpiryStrategy _expiryStrategy;
 		private readonly CancellationToken _cancellationToken;
-		private readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
 		private readonly Channel<ReadResponse> _channel = Channel.CreateBounded<ReadResponse>(DefaultCatchUpChannelOptions);
 
 		private ReadResponse _current;
@@ -73,7 +72,7 @@ partial class Enumerator {
 			var (commitPosition, preparePosition) = startPosition.ToInt64();
 
 			_bus.Publish(new ClientMessage.ReadAllEventsForward(
-				correlationId, correlationId, new ContinuationEnvelope(OnMessage, _semaphore, _cancellationToken),
+				correlationId, correlationId, new ContinuationEnvelope(OnMessage, _cancellationToken),
 				commitPosition, preparePosition, (int)Math.Min(DefaultReadBatchSize, _maxCount), _resolveLinks,
 				_requiresLeader, default, _user, replyOnExpired: true, expires: _expiryStrategy.GetExpiry() ?? ClientMessage.ReadRequestMessage.NeverExpires,
 				cancellationToken: _cancellationToken)
