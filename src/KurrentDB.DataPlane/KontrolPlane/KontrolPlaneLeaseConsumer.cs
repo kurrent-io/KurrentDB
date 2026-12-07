@@ -61,6 +61,9 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 	/// The assigned value is written by the next renewal, which increments <see cref="LeaseConsumer.Version"/>.
 	/// If the renewal fails, the value is written by the subsequent renewal. The value that is not yet written
 	/// is discarded by the acquisition, because the metadata may have been changed by another owner.
+	/// The setter doesn't copy the value. The caller must not modify the assigned memory in-place until it's written
+	/// by the successful renewal, i.e., until <see cref="LeaseConsumer.Version"/> is incremented. Otherwise,
+	/// the modification may be lost, or the partially modified value may be written.
 	/// </remarks>
 	/// <exception cref="NotSupportedException">The setter is called, but <see cref="IsMetadataReadOnly"/> is <see langword="true"/>.</exception>
 	public ReadOnlyMemory<byte> Metadata {
@@ -88,8 +91,9 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 		if (!state.IsPending) {
 			info = await _client.TryRenewAsync(LeaseId, OwnerId, token);
 		} else if ((info = await _client.TryRenewAsync(LeaseId, OwnerId, state.Value, token)).HasValue) {
-			// The metadata remains pending until it's written. If it's replaced by the setter in the meantime,
-			// the new value is written by the next renewal
+			// The metadata remains pending until it's written. If it's replaced by the setter with a different payload
+			// in the meantime, the new value is written by the next renewal. The payload is compared rather than
+			// the buffer, so the reassignment of the same payload doesn't cause the redundant write
 			_metadata.CompareAndSet(expected: state, update: state with { IsPending = false });
 		}
 
@@ -115,5 +119,16 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 		TimeToLive = info.RemainingTime,
 	};
 
-	private readonly record struct MetadataState(ReadOnlyMemory<byte> Value, bool IsPending);
+	// The equality compares the payload rather than the buffer
+	private readonly record struct MetadataState(ReadOnlyMemory<byte> Value, bool IsPending) {
+		public bool Equals(MetadataState other)
+			=> IsPending == other.IsPending && Value.Span.SequenceEqual(other.Value.Span);
+
+		public override int GetHashCode() {
+			var hash = new HashCode();
+			hash.Add(IsPending);
+			hash.AddBytes(Value.Span);
+			return hash.ToHashCode();
+		}
+	}
 }
