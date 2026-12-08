@@ -150,7 +150,8 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 	/// <summary>
 	/// Completes successfully once the database has stopped: through <see cref="StopAsync"/> or
 	/// <see cref="DisposeAsync"/>, or because the node was asked to stop, for example through its HTTP API.
-	/// Faults if it failed to start (including when the node was asked to stop while starting), or if the node asks to exit with an error, for example on a fatal storage error.
+	/// Faults if it failed to start (including when the node was asked to stop while starting), if it failed to stop,
+	/// or if the node asks to exit with an error, for example on a fatal storage error.
 	/// TODO: at the moment the node will carry on running until it is stopped/disposed by the host application.
 	/// TODO: at the moment license error also counts as successful completion but shouldn't
 	/// </summary>
@@ -434,11 +435,13 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 	/// start that only got part of the way.
 	/// </summary>
 	async Task TearDownAsync() {
+		Exception? stopFailure = null;
 		try {
 			try {
 				await StopWhileLockedAsync(CancellationToken.None);
 			} catch (Exception ex) {
 				Log.Warning(ex, "The embedded database did not stop cleanly.");
+				stopFailure = ex;
 			}
 
 			try {
@@ -458,7 +461,11 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 			_exitRegistration?.Dispose();
 			_exitRegistration = null;
 			_state = State.Disposed;
-			_completion.TrySetResult();
+			// a stop the node asked for may be waiting to report this failure, and will find nothing left to do
+			if (stopFailure is null)
+				_completion.TrySetResult();
+			else
+				_completion.TrySetException(stopFailure);
 			DisposeConfiguration();
 		}
 	}
