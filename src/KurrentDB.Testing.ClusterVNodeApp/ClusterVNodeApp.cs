@@ -246,8 +246,9 @@ public class ClusterVNodeApp : IAsyncDisposable {
 
     // a request to stop that comes while the host is starting waits for the start to finish
     async Task StopOnceStartedAsync() {
-        // a host that failed to start may still have started some of its services
-        await _webStarted.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        // a host that failed to start, or is still starting, may have started some of its services. A start
+        // that is taking too long is not waited for, so disposal can't hang on it
+        await _webStarted.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await Web.StopAsync();
     }
 
