@@ -259,7 +259,7 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 			_hostedService = await Task.Run(
 				() => new ClusterVNodeHostedService(ClusterVNodeOptions, certificateProvider, _configuration, out stopRequested),
 				cancellationToken);
-			stopRequested.Register(() => _ = StopAsync());
+			stopRequested.Register(() => _ = StopOnRequestAsync());
 
 			_web = BuildWebApplication(_options, _configuration, _hostedService);
 
@@ -281,7 +281,8 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 				stopRequestedWhileStarting,
 			]);
 
-			if (completedTask == stopRequestedWhileStarting) {
+			// checked before readiness, which may have completed by the time the request is seen
+			if (stopRequested.IsCancellationRequested) {
 				throw new InvalidOperationException(
 					"The embedded database was asked to stop while it was starting. See the log for why.");
 			}
@@ -299,6 +300,15 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 			// let go of whatever did open, which leaves this one disposed and refusing another attempt
 			await TearDownAsync();
 			throw;
+		}
+	}
+
+	// nothing awaits a stop the node asked for, so a failure to stop is reported through Completion instead
+	async Task StopOnRequestAsync() {
+		try {
+			await StopAsync();
+		} catch (Exception ex) {
+			_completion.TrySetException(ex);
 		}
 	}
 
