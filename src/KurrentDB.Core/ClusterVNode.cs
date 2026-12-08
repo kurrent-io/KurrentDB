@@ -209,6 +209,7 @@ public class ClusterVNode<TStreamId> :
 	private readonly IAuthenticationProvider _authenticationProvider;
 	private readonly IAuthorizationProvider _authorizationProvider;
 	private readonly IReadIndex<TStreamId> _readIndex;
+	// never disposed: it holds no handle, and a scavenge still finishing as the node stops would fail to release it
 	private readonly SemaphoreSlimLock _switchChunksLock = new();
 
 	private readonly InMemoryBus _workerBus;
@@ -2039,8 +2040,7 @@ public class ClusterVNode<TStreamId> :
 
 	public override async Task StopAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default) {
 		// a later call waits for the shutdown the first one started
-		var isFirstStop = Interlocked.Exchange(ref _stopCalled, 1) == 0;
-		if (isFirstStop)
+		if (Interlocked.Exchange(ref _stopCalled, 1) == 0)
 			_mainQueue.Publish(new SystemMessage.StartShutdown());
 
 		var waitingSince = Instant.Now;
@@ -2054,9 +2054,6 @@ public class ClusterVNode<TStreamId> :
 			Log.Error("Waiting for graceful shutdown was cancelled after waiting {WaitedMs} ms. The host's shutdown timeout likely expired.",
 				Instant.Now.ElapsedTimeSince(waitingSince).TotalMilliseconds);
 			throw;
-		} finally {
-			if (isFirstStop)
-				_switchChunksLock?.Dispose();
 		}
 	}
 
