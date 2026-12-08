@@ -274,7 +274,7 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 			// a node that exits while starting fails the start now rather than at the timeout, even when
 			// it exits cleanly, as it does after truncating the database. So does one asked to stop: the stop
 			// registered above waits for the start to let go of the lifecycle lock
-			var stopRequestedWhileStarting = Task.Delay(Timeout.InfiniteTimeSpan, stopRequested);
+			var stopRequestedWhileStarting = Task.Delay(System.Threading.Timeout.InfiniteTimeSpan, stopRequested);
 			var completedTask = await Task.WhenAny([
 				readiness.WaitAsync(_options.StartupTimeout, cancellationToken),
 				Completion,
