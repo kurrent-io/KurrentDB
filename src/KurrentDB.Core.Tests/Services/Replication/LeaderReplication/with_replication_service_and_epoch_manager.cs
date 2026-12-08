@@ -102,7 +102,7 @@ public abstract class with_replication_service_and_epoch_manager<TLogFormat, TSt
 	public override async Task TestFixtureTearDown() {
 		_logFormat?.Dispose();
 		await base.TestFixtureTearDown();
-		Service.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), true, true));
+		Service.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 	}
 
 	public IPrepareLogRecord<TStreamId> CreateLogRecord(long eventNumber, string data = "*************") {

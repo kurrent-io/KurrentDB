@@ -231,7 +231,7 @@ public class DatabaseStateHandlerTests {
 		var replicating = sut.RunReplicationAsync(MainDatabase(), LeaderNode(), cts.Token);
 		await WaitForPublished<ElectionMessage.LeaderAppointed>();
 
-		sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), exitProcess: false, shutdownHttp: false));
+		sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 		await cts.CancelAsync();
 
 		// Completes even though nobody answers the Freeze.

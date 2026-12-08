@@ -107,14 +107,8 @@ public static partial class SystemMessage {
 
 	[DerivedMessage(CoreMessage.System)]
 	public partial class BecomeShuttingDown : StateChangeMessage {
-		public readonly bool ShutdownHttp;
-		public readonly bool ExitProcess;
-
-		public BecomeShuttingDown(Guid correlationId, bool exitProcess, bool shutdownHttp) : base(correlationId,
-			VNodeState.ShuttingDown) {
-			ShutdownHttp = shutdownHttp;
+		public BecomeShuttingDown(Guid correlationId) : base(correlationId, VNodeState.ShuttingDown) {
 			Ensure.NotEmptyGuid(correlationId, "correlationId");
-			ExitProcess = exitProcess;
 		}
 	}
 

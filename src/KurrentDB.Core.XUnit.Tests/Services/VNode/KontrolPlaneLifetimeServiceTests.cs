@@ -40,7 +40,7 @@ public class KontrolPlaneLifetimeServiceTests {
 
 	[Fact]
 	public async Task reports_itself_shut_down_once_the_planes_have_stopped() {
-		CreateSut().Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), exitProcess: false, shutdownHttp: true));
+		CreateSut().Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 
 		var shutdown = Assert.IsType<SystemMessage.ServiceShutdown>(
 			await _published.Reader.ReadAsync().AsTask().WaitAsync(Timeout));

@@ -22,7 +22,7 @@ public class ClusterOperationsService(IPublisher publisher, IAuthorizationProvid
 	public async ValueTask ShutdownAsync(ClaimsPrincipal principal, CancellationToken ct) {
 		await Authorize(principal, ShutdownOperation, "shutdown", ct);
 		Log.Warning("Node shutdown requested from the admin UI by {User}.", principal.Identity?.Name ?? "(unknown)");
-		publisher.Publish(new ClientMessage.RequestShutdown(exitProcess: true, shutdownHttp: true));
+		publisher.Publish(new ClientMessage.RequestShutdown());
 	}
 
 	public async ValueTask ResignNodeAsync(ClaimsPrincipal principal, CancellationToken ct) {

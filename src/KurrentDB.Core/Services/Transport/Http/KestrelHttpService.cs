@@ -57,8 +57,7 @@ public class KestrelHttpService :
 	}
 
 	public void Handle(SystemMessage.BecomeShuttingDown message) {
-		if (message.ShutdownHttp)
-			Shutdown();
+		Shutdown();
 		_inputBus.Publish(new SystemMessage.ServiceShutdown(nameof(KestrelHttpService), $"[{string.Join(", ", EndPoints)}]"));
 	}
 

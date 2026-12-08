@@ -103,7 +103,7 @@ public class AdminController : CommunicationController {
 			(entity.User.LegacyRoleCheck(SystemRoles.Admins) || entity.User.LegacyRoleCheck(SystemRoles.Operations))) {
 			Log.Warning("Node shutdown requested over HTTP by {User} from {RemoteEndPoint}.",
 				entity.User.Identity?.Name ?? "(unknown)", entity.HttpEntity.Request.RemoteEndPoint);
-			Publish(new ClientMessage.RequestShutdown(exitProcess: true, shutdownHttp: true));
+			Publish(new ClientMessage.RequestShutdown());
 			entity.ReplyStatus(HttpStatusCode.OK, "OK", LogReplyError);
 		} else {
 			entity.ReplyStatus(HttpStatusCode.Unauthorized, "Unauthorized", LogReplyError);

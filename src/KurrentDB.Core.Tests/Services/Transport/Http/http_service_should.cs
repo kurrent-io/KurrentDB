@@ -25,7 +25,7 @@ public class http_service_should : SpecificationWithDirectory {
 
 	[Test]
 	[Category("Network")]
-	public async Task ignore_shutdown_message_that_does_not_say_shut_down() {
+	public async Task stop_listening_on_shutdown() {
 		await using var node = new MiniNode<LogFormat.V2, string>(PathName);
 		await node.StartTestServer();
 		node.Node.MainQueue.Publish(new SystemMessage.SystemInit());
@@ -33,22 +33,7 @@ public class http_service_should : SpecificationWithDirectory {
 		AssertEx.IsOrBecomesTrue(() => node.Node.HttpService.IsListening);
 
 		node.Node.MainQueue.Publish(
-			new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), exitProcess: false, shutdownHttp: false));
-
-		Assert.IsTrue(node.Node.HttpService.IsListening);
-	}
-
-	[Test]
-	[Category("Network")]
-	public async Task react_to_shutdown_message_that_cause_process_exit() {
-		await using var node = new MiniNode<LogFormat.V2, string>(PathName);
-		await node.StartTestServer();
-		node.Node.MainQueue.Publish(new SystemMessage.SystemInit());
-
-		AssertEx.IsOrBecomesTrue(() => node.Node.HttpService.IsListening);
-
-		node.Node.MainQueue.Publish(
-			new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), exitProcess: true, shutdownHttp: true));
+			new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 
 		AssertEx.IsOrBecomesTrue(() => !node.Node.HttpService.IsListening);
 	}

@@ -90,7 +90,7 @@ public abstract class with_replication_service : SpecificationWithDirectoryPerTe
 	[OneTimeTearDown]
 	public override async Task TestFixtureTearDown() {
 		await base.TestFixtureTearDown();
-		Service.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), true, true));
+		Service.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 	}
 
 	private async ValueTask<(Guid, TcpConnectionManager)> AddSubscription(Guid replicaId, int version, bool isPromotable, CancellationToken token = default) {

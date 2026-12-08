@@ -531,9 +531,7 @@ public abstract class LogReplicationFixture<TLogFormat, TStreamId> : Specificati
 	[TearDown]
 	public virtual Task TearDown() {
 		var shutdownMsg = new SystemMessage.BecomeShuttingDown(
-			correlationId: Guid.NewGuid(),
-			exitProcess: false,
-			shutdownHttp: true);
+			correlationId: Guid.NewGuid());
 
 		_leaderInfo.Publisher.Publish(shutdownMsg);
 		_replicaInfo.Publisher.Publish(shutdownMsg);
