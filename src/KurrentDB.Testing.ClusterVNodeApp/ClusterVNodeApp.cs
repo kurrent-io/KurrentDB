@@ -246,7 +246,8 @@ public class ClusterVNodeApp : IAsyncDisposable {
 
     // a request to stop that comes while the host is starting waits for the start to finish
     async Task StopOnceStartedAsync() {
-        await _webStarted;
+        // a host that failed to start may still have started some of its services
+        await _webStarted.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await Web.StopAsync();
     }
 
@@ -255,8 +256,11 @@ public class ClusterVNodeApp : IAsyncDisposable {
     public async ValueTask DisposeAsync() {
         Logger.LogDebug("Server stopping...");
         await DisposeAsyncCore();
-        await _webStopped.Value;
-        await Web.DisposeAsync();
+        try {
+            await _webStopped.Value;
+        } finally {
+            await Web.DisposeAsync();
+        }
         GC.SuppressFinalize(this);
     }
 
