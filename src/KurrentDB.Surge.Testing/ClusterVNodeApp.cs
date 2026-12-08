@@ -38,6 +38,7 @@ public class ClusterVNodeApp : IAsyncDisposable {
 
     WebApplication? App { get; set; }
     Task? _stoppedOnRequest;
+    CancellationTokenRegistration _stopOnRequest;
 
     public WebApplication? WebApp => App;
     public IEnumerable<string> ServerUrls => App?.Urls ?? Enumerable.Empty<string>();
@@ -73,7 +74,7 @@ public class ClusterVNodeApp : IAsyncDisposable {
         await app.StartAsync();
 
         // registered once the host has started, so a request that came while it was starting stops it only now
-        stopRequested.Register(() => _stoppedOnRequest = app.StopAsync());
+        _stopOnRequest = stopRequested.Register(() => _stoppedOnRequest = app.StopAsync());
 
         await NodeReadinessProbe.WaitUntilReady(esdb.Node, readinessTimeout);
 
@@ -81,11 +82,16 @@ public class ClusterVNodeApp : IAsyncDisposable {
     }
 
     public async ValueTask DisposeAsync() {
-        if (_stoppedOnRequest is not null)
-            await _stoppedOnRequest;
+        // waits for the callback if it is running, so a stop it is starting is seen below
+        await _stopOnRequest.DisposeAsync();
 
-        if (App is not null)
-            await App.DisposeAsync();
+        try {
+            if (_stoppedOnRequest is not null)
+                await _stoppedOnRequest;
+        } finally {
+            if (App is not null)
+                await App.DisposeAsync();
+        }
     }
 
     static ClusterVNodeOptions GetClusterVNodeOptions(Dictionary<string, string?> settings) {
