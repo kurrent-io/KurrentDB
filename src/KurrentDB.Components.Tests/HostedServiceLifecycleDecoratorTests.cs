@@ -9,11 +9,28 @@ using Xunit;
 namespace KurrentDB.Components.Tests;
 
 // The host only watches ExecuteTask (and applies BackgroundServiceExceptionBehavior) for services that are
-// BackgroundService instances, so the lifecycle decorator must not hide that from it.
+// BackgroundService instances, and only calls StoppingAsync and the like on services that implement
+// IHostedLifecycleService, so the lifecycle decorator must not hide either from it.
 public class HostedServiceLifecycleDecoratorTests {
 	class PlainService : IHostedService {
 		public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 		public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+	}
+
+	class LifecycleService : IHostedLifecycleService {
+		public bool StoppingCalled { get; private set; }
+
+		public Task StartingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+		public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+		public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+		public Task StoppingAsync(CancellationToken cancellationToken) {
+			StoppingCalled = true;
+			return Task.CompletedTask;
+		}
+
+		public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+		public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 	}
 
 	class WaitingService : BackgroundService {
@@ -74,5 +91,18 @@ public class HostedServiceLifecycleDecoratorTests {
 		Assert.NotEmpty(hostedServices);
 		Assert.All(hostedServices, service =>
 			Assert.True(service is HostedServiceLifecycleDecorator or BackgroundServiceLifecycleDecorator, service.GetType().Name));
+	}
+
+	[Fact]
+	public async Task The_host_calls_StoppingAsync_on_a_decorated_lifecycle_service() {
+		var inner = new LifecycleService();
+		var builder = Host.CreateEmptyApplicationBuilder(new());
+		builder.Services.AddSingleton<IHostedService>(_ => HostedServiceLifecycleDecorator.Decorate(inner));
+		using var host = builder.Build();
+
+		await host.StartAsync(TestContext.Current.CancellationToken);
+		await host.StopAsync(TestContext.Current.CancellationToken);
+
+		Assert.True(inner.StoppingCalled);
 	}
 }
