@@ -22,10 +22,11 @@ public static class NodeWebApplication {
 		services.AddSingleton<IHostedService>(hostedService);
 	}
 
-	// call once every hosted service has been registered, the host's own included: it decorates what is
-	// already there.
-	public static void LogHostedServiceLifecycle(IServiceCollection services) =>
-		services.Decorate<IHostedService>(HostedServiceLifecycleDecorator.Decorate);
+	// decorates every hosted service, the web server's own included: the builder only adds that one as it builds
+	// the application, just before it runs ConfigureContainer callbacks
+	public static void LogHostedServiceLifecycle(WebApplicationBuilder builder) =>
+		builder.Host.ConfigureContainer<IServiceCollection>(services =>
+			services.Decorate<IHostedService>(HostedServiceLifecycleDecorator.Decorate));
 
 	public static void Configure(WebApplication app, ClusterVNodeHostedService hostedService) =>
 		hostedService.Node.Startup.Configure(app);

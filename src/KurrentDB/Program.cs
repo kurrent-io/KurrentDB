@@ -133,7 +133,7 @@ try {
 				EmbeddedUI.ConfigureServices(builder.Services);
 			NodePreflight.WriteHostEnvironment(builder.Environment);
 
-			NodeWebApplication.LogHostedServiceLifecycle(builder.Services);
+			NodeWebApplication.LogHostedServiceLifecycle(builder);
 
 			await using var app = builder.Build();
 

@@ -1,6 +1,7 @@
 // Copyright (c) Kurrent, Inc and/or licensed to Kurrent, Inc under one or more agreements.
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
@@ -61,5 +62,17 @@ public class HostedServiceLifecycleDecoratorTests {
 		await host.StartAsync(TestContext.Current.CancellationToken);
 		// Behind a decorator that hides BackgroundService, the failure goes unnoticed and this times out.
 		await stopping.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+	}
+
+	[Fact]
+	public async Task The_web_servers_own_hosted_service_is_decorated_too() {
+		var builder = WebApplication.CreateSlimBuilder();
+		NodeWebApplication.LogHostedServiceLifecycle(builder);
+		await using var app = builder.Build();
+
+		var hostedServices = app.Services.GetServices<IHostedService>().ToList();
+		Assert.NotEmpty(hostedServices);
+		Assert.All(hostedServices, service =>
+			Assert.True(service is HostedServiceLifecycleDecorator or BackgroundServiceLifecycleDecorator, service.GetType().Name));
 	}
 }

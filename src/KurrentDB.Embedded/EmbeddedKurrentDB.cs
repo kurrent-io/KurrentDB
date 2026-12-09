@@ -386,7 +386,7 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 			new LocalNodeHttpHandlerFactory(KestrelHelpers.GetUnixSocketPath(hostedService)));
 
 		// last, so that it covers the host's hosted services as well as the node's
-		NodeWebApplication.LogHostedServiceLifecycle(builder.Services);
+		NodeWebApplication.LogHostedServiceLifecycle(builder);
 
 		var app = builder.Build();
 
