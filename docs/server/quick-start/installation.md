@@ -240,7 +240,7 @@ On Ubuntu 24.04 and later, automatic security updates can restart the `kurrentdb
 
 Ubuntu enables `unattended-upgrades` by default, which installs security updates daily, at a random time between 06:00 and 07:00 (server local time) on each machine. On Ubuntu 24.04 and later, the `needrestart` tool then [automatically restarts](https://discourse.ubuntu.com/t/needrestart-changes-in-ubuntu-24-04-service-restarts/44671) any systemd service that is still using the previous version of an updated library. KurrentDB loads some libraries from the operating system (for example ICU, `libicu`), so an update to one of them restarts KurrentDB.
 
-Each node is patched independently of the others, so nothing prevents several nodes from restarting within minutes of each other. A restarted node must rebuild its in-memory index before it rejoins the cluster, so if a majority of nodes are restarting at the same time the cluster is unavailable until enough of them come back.
+Each node is patched independently of the others, so nothing prevents several nodes from restarting at the same time, resulting in a loss of quorum.
 
 This applies to KurrentDB running as a systemd service on the host, regardless of how it was installed.
 
@@ -276,7 +276,7 @@ RandomizedDelaySec=0
 Persistent=false
 ```
 
-For example, use `Mon 03:00` on the first node, `Tue 03:00` on the second, and `Wed 03:00` on the third. Leave enough time between windows for a node to restart, rebuild its index, and catch up with the cluster.
+For example, use `Mon 03:00` on the first node, `Tue 03:00` on the second, and `Wed 03:00` on the third. Leave enough time between windows for a node to rejoin the cluster.
 
 `Persistent=false` makes a node that was powered off during its window wait for its next window, rather than installing updates as soon as it starts. Without it, nodes that are started together could restart KurrentDB together.
 
