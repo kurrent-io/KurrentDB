@@ -30,7 +30,7 @@ internal partial class Operations {
 		}
 
 		Log.Warning("Node shutdown requested over gRPC by {User} from {Peer}.", user.Identity?.Name ?? "(unknown)", context.Peer);
-		_publisher.Publish(new ClientMessage.RequestShutdown(exitProcess: true, shutdownHttp: true));
+		_publisher.Publish(new ClientMessage.RequestShutdown());
 		return EmptyResult;
 	}
 

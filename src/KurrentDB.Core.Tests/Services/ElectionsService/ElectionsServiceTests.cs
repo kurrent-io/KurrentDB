@@ -144,7 +144,7 @@ public class when_node_is_shutting_down_and_starting_elections : ElectionsFixtur
 
 	[Test]
 	public void should_ignore_starting_elections() {
-		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), false, false));
+		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 		_sut.Handle(new ElectionMessage.StartElections());
 
 		Assert.IsEmpty(_publisher.Messages);
@@ -164,7 +164,7 @@ public class when_node_is_shutting_down_and_elections_timed_out : ElectionsFixtu
 	public void should_ignore_elections_timed_out() {
 		_sut.Handle(new ElectionMessage.StartElections());
 		_publisher.Messages.Clear();
-		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), false, false));
+		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 		_sut.Handle(new ElectionMessage.ElectionsTimedOut(0));
 
 		Assert.IsEmpty(_publisher.Messages);
@@ -234,7 +234,7 @@ public class when_node_is_shutting_down_and_view_change_proof_is_triggered : Ele
 
 	[Test]
 	public void should_ignore_view_change_proof() {
-		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), false, false));
+		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 		_sut.Handle(new ElectionMessage.SendViewChangeProof());
 
 		Assert.IsEmpty(_publisher.Messages);
@@ -319,7 +319,7 @@ public class when_receiving_view_change_and_shutting_down : ElectionsFixture {
 	public void should_ignore_the_view_change() {
 		_publisher.Messages.Clear();
 
-		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), false, false));
+		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 		_sut.Handle(new ElectionMessage.ViewChange(_nodeTwo.InstanceId, _nodeTwo.HttpEndPoint, -2));
 
 		Assert.IsEmpty(_publisher.Messages);
@@ -457,7 +457,7 @@ public class when_receiving_a_prepare_when_node_is_shutting_down : ElectionsFixt
 
 	[Test]
 	public void should_ignore_the_prepare() {
-		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), false, false));
+		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 		_sut.Handle(new ElectionMessage.Prepare(_nodeTwo.InstanceId, _nodeTwo.HttpEndPoint, 0));
 		_publisher.Messages.Clear();
 		Assert.IsEmpty(_publisher.Messages);
@@ -563,7 +563,7 @@ public class when_receiving_prepare_ok_and_node_is_shutting_down : ElectionsFixt
 		_sut.Handle(new ElectionMessage.StartElections());
 		_sut.Handle(new ElectionMessage.ViewChange(_nodeTwo.InstanceId, _nodeTwo.HttpEndPoint, 0));
 		_publisher.Messages.Clear();
-		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), false, false));
+		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 
 		_sut.Handle(new ElectionMessage.PrepareOk(0, _nodeTwo.InstanceId, _nodeTwo.HttpEndPoint, 0, 0,
 			_epochId, Guid.Empty, 0, 0, 0, 0, new ClusterInfo()));
@@ -681,7 +681,7 @@ public class when_node_is_shutting_down_and_receive_a_proposal : ElectionsFixtur
 
 	[Test]
 	public void should_ignore_proposal() {
-		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), false, false));
+		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 		_sut.Handle(new ElectionMessage.Proposal(_node.InstanceId, _node.HttpEndPoint,
 			_node.InstanceId,
 			_node.HttpEndPoint, 0, 0, 0, _epochId, Guid.Empty, 0, 0, 0, 0));
@@ -856,7 +856,7 @@ public class when_node_is_shutting_down_and_receiving_accept : ElectionsFixture 
 
 	[Test]
 	public void should_ignore_accept() {
-		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), false, false));
+		_sut.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 		_sut.Handle(new ElectionMessage.Accept(_nodeTwo.InstanceId, _nodeTwo.HttpEndPoint,
 			_nodeThree.InstanceId, _nodeThree.HttpEndPoint, 0));
 

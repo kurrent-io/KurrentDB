@@ -71,7 +71,7 @@ public abstract class with_storage_chaser_service<TLogFormat, TStreamId> : Speci
 	[OneTimeTearDown]
 	public override async Task TestFixtureTearDown() {
 		await base.TestFixtureTearDown();
-		Service.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), true, true));
+		Service.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 	}
 
 

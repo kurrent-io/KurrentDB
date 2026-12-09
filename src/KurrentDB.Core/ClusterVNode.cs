@@ -1041,7 +1041,7 @@ public class ClusterVNode<TStreamId> :
 
 		modifiedOptions = modifiedOptions.WithPlugableComponent(new LicensingPlugin(isSingleNode, ex => {
 			Log.Warning("Shutting down due to licensing error: {Message}", ex.Message);
-			MainQueue.Publish(new ClientMessage.RequestShutdown(exitProcess: true, shutdownHttp: true));
+			MainQueue.Publish(new ClientMessage.RequestShutdown());
 		}, licenseProvider));
 
 		var authorizationGateway = new AuthorizationGateway(_authorizationProvider);
@@ -1880,7 +1880,7 @@ public class ClusterVNode<TStreamId> :
 				linked.CancelAfter(ShutdownTimeout);
 
 				await HandleAsync(
-						new SystemMessage.BecomeShuttingDown(shutdownGuid, exitProcess: true, shutdownHttp: true),
+						new SystemMessage.BecomeShuttingDown(shutdownGuid),
 						linked.Token);
 
 				Handle(new SystemMessage.BecomeShutdown(shutdownGuid));

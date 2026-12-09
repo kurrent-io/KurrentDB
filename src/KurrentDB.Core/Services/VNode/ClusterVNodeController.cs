@@ -1475,7 +1475,7 @@ public sealed class ClusterVNodeController<TStreamId> : ClusterVNodeController {
 					_nodeInfo.HttpEndPoint,
 					leader.ReplicationEndPoint,
 					message.LeaderId);
-				task = _outputBus.DispatchAsync(new ClientMessage.RequestShutdown(exitProcess: true, shutdownHttp: true), token);
+				task = _outputBus.DispatchAsync(new ClientMessage.RequestShutdown(), token);
 			} else {
 				task = ValueTask.CompletedTask;
 			}

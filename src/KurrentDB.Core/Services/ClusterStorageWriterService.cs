@@ -181,7 +181,7 @@ public class ClusterStorageWriterService<TStreamId> : StorageWriterService<TStre
 			}
 
 			BlockWriter = true;
-			Bus.Publish(new ClientMessage.RequestShutdown(exitProcess: true, shutdownHttp: true));
+			Bus.Publish(new ClientMessage.RequestShutdown());
 			return;
 		}
 

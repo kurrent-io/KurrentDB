@@ -30,7 +30,7 @@ public class PublicTcpApiTestService : IHostedService {
 		_ = Task.Run(async () => {
 			await Task.Delay(TimeSpan.FromHours(1));
 			Logger.Warning("Shutting down TCP unit tests");
-			tcpService.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), true, true));
+			tcpService.Handle(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 		});
 	}
 

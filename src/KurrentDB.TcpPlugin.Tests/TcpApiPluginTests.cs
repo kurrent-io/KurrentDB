@@ -142,6 +142,6 @@ public class TcpApiPluginTests {
 		Assert.Equal(42, msg.EventNumber);
 		Assert.True(msg.ResolveLinkTos);
 
-		_components.MainQueue.Publish(new SystemMessage.BecomeShuttingDown(Guid.NewGuid(), true, true));
+		_components.MainQueue.Publish(new SystemMessage.BecomeShuttingDown(Guid.NewGuid()));
 	}
 }

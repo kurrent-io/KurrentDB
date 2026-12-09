@@ -109,9 +109,6 @@ public class ShutdownService :
 
 	private void ShutDownCore() {
 		_state = State.ShuttingDownCore;
-		_mainQueue.Publish(new SystemMessage.BecomeShuttingDown(
-			correlationId: Guid.NewGuid(),
-			exitProcess: false,
-			shutdownHttp: true));
+		_mainQueue.Publish(new SystemMessage.BecomeShuttingDown(correlationId: Guid.NewGuid()));
 	}
 }
