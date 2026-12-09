@@ -94,9 +94,17 @@ partial class KPlaneDataPlaneIntegrationTest {
 
 	private static IDataPlane CreateRealDataPlaneClient() => new RealGrpcDataPlaneClient();
 
+	// A quarter of the 1s appointment duration the tests use, as ClusterVNode sets for its Kontrol Plane client.
+	// Without it, connecting to a stopped Kontrol Plane node takes about 2s to be refused on Windows, so a Data Plane
+	// leader that was talking to that node renews its appointment only after the new Kontrol Plane leader expired it.
+	private static readonly TimeSpan ConnectTimeout = TimeSpan.FromMilliseconds(250);
+
 	private static IDisposable CreateHttp2Channel(EndPoint address, out CallInvoker invoker) {
 		var channel = GrpcChannel.ForAddress($"http://{address}", new GrpcChannelOptions {
-			HttpHandler = new SocketsHttpHandler { EnableMultipleHttp2Connections = true },
+			HttpHandler = new SocketsHttpHandler {
+				EnableMultipleHttp2Connections = true,
+				ConnectTimeout = ConnectTimeout,
+			},
 		});
 
 		invoker = channel.CreateCallInvoker();
