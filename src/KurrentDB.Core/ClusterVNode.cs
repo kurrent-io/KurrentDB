@@ -105,7 +105,7 @@ public abstract class ClusterVNode {
 	protected static readonly ILogger Log = Serilog.Log.ForContext<ClusterVNode>();
 
 	public static readonly TimeSpan ShutdownTimeout =
-		ClusterVNodeController.ShutdownTimeout + TimeSpan.FromSeconds(1);
+		ShutdownService.PeripheryShutdownTimeout + ClusterVNodeController.ShutdownTimeout + TimeSpan.FromSeconds(1);
 
 	public static ClusterVNode<TStreamId> Create<TStreamId>(
 		ClusterVNodeOptions options,

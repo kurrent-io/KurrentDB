@@ -160,7 +160,7 @@ public class ClusterVNodeApp : IAsyncDisposable {
 		builder.Services
 			.AddActivatedSingleton<NodeReadinessProbe>()
 			.Configure<HostOptions>(host => {
-				host.ShutdownTimeout                    = ClusterVNode.ShutdownTimeout; // this should be configurable in the real world
+				host.ShutdownTimeout                    = NodeWebApplication.ShutdownTimeout; // this should be configurable in the real world
 				host.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost;
 			});
 

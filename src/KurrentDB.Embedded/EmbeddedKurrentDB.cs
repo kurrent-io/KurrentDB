@@ -346,7 +346,7 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 		builder.Logging.ClearProviders().AddSerilog();
 
 		builder.Services.Configure<HostOptions>(host => {
-			host.ShutdownTimeout = ClusterVNode.ShutdownTimeout + TimeSpan.FromSeconds(1);
+			host.ShutdownTimeout = NodeWebApplication.ShutdownTimeout;
 #if DEBUG
 			host.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost;
 #else

@@ -1,6 +1,8 @@
 // Copyright (c) Kurrent, Inc and/or licensed to Kurrent, Inc under one or more agreements.
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
+using System;
+using KurrentDB.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -13,6 +15,10 @@ namespace KurrentDB;
 /// the server executable, the embedded server and the test harnesses.
 /// </summary>
 public static class NodeWebApplication {
+	// the host's shutdown timeout: the node's shutdown, which starts as soon as the host begins stopping, and then
+	// a second for the hosted services the host stops after the node
+	public static readonly TimeSpan ShutdownTimeout = ClusterVNode.ShutdownTimeout + TimeSpan.FromSeconds(1);
+
 	public static void ConfigureServices(IServiceCollection services, ClusterVNodeHostedService hostedService) {
 		hostedService.Node.Startup.ConfigureServices(services);
 		// Order is important, configure IHostedService after the WebHost to make the sure
