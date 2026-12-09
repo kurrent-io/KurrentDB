@@ -346,7 +346,7 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 		builder.Logging.ClearProviders().AddSerilog();
 
 		builder.Services.Configure<HostOptions>(host => {
-			host.ShutdownTimeout = ClusterVNode.ShutdownTimeout + TimeSpan.FromSeconds(1);
+			host.ShutdownTimeout = NodeWebApplication.ShutdownTimeout;
 #if DEBUG
 			host.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost;
 #else
@@ -386,7 +386,7 @@ public sealed class EmbeddedKurrentDB : IAsyncDisposable {
 			new LocalNodeHttpHandlerFactory(KestrelHelpers.GetUnixSocketPath(hostedService)));
 
 		// last, so that it covers the host's hosted services as well as the node's
-		NodeWebApplication.LogHostedServiceLifecycle(builder.Services);
+		NodeWebApplication.LogHostedServiceLifecycle(builder);
 
 		var app = builder.Build();
 

@@ -118,7 +118,7 @@ try {
 			builder.Logging.ClearProviders().AddSerilog();
 			builder.Services.Configure<KestrelServerOptions>(configuration.GetSection("Kestrel"));
 			builder.Services.Configure<HostOptions>(x => {
-				x.ShutdownTimeout = ClusterVNode.ShutdownTimeout + TimeSpan.FromSeconds(1);
+				x.ShutdownTimeout = NodeWebApplication.ShutdownTimeout;
 #if DEBUG
 				x.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost;
 #else
@@ -133,7 +133,7 @@ try {
 				EmbeddedUI.ConfigureServices(builder.Services);
 			NodePreflight.WriteHostEnvironment(builder.Environment);
 
-			NodeWebApplication.LogHostedServiceLifecycle(builder.Services);
+			NodeWebApplication.LogHostedServiceLifecycle(builder);
 
 			await using var app = builder.Build();
 

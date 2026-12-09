@@ -26,7 +26,7 @@ namespace KurrentDB.Core.Services.VNode;
 
 public abstract class ClusterVNodeController {
 	protected static readonly ILogger Log = Serilog.Log.ForContext<ClusterVNodeController>();
-	public static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
+	public static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(4);
 }
 
 public sealed class ClusterVNodeController<TStreamId> : ClusterVNodeController {

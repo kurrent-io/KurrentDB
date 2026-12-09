@@ -15,14 +15,17 @@ namespace KurrentDB;
 // Decorates every registered IHostedService and logs entry/exit/duration for
 // StartAsync and StopAsync, so a slow or stalling service stands out during shutdown.
 // Use Decorate to choose the decorator: a BackgroundService must stay a BackgroundService,
-// or the host stops watching its ExecuteTask (see BackgroundServiceLifecycleDecorator).
+// or the host stops watching its ExecuteTask (see BackgroundServiceLifecycleDecorator), and an
+// IHostedLifecycleService must stay one, or the host stops calling its other lifecycle methods.
 public sealed class HostedServiceLifecycleDecorator(IHostedService inner) : IHostedService {
 	static readonly ILogger Log = Serilog.Log.ForContext<HostedServiceLifecycleDecorator>();
 
 	public static IHostedService Decorate(IHostedService inner) =>
-		inner is BackgroundService backgroundService
-			? new BackgroundServiceLifecycleDecorator(backgroundService)
-			: new HostedServiceLifecycleDecorator(inner);
+		inner switch {
+			BackgroundService backgroundService => new BackgroundServiceLifecycleDecorator(backgroundService),
+			IHostedLifecycleService lifecycleService => new HostedLifecycleServiceLifecycleDecorator(lifecycleService),
+			_ => new HostedServiceLifecycleDecorator(inner),
+		};
 
 	readonly string _name = inner.GetType().Name;
 
@@ -43,9 +46,15 @@ public sealed class HostedServiceLifecycleDecorator(IHostedService inner) : IHos
 		}
 	}
 
-	public async Task StopAsync(CancellationToken cancellationToken) {
-		var start = Instant.Now;
+	public Task StopAsync(CancellationToken cancellationToken) =>
+		StopAsync(LogStopping(), cancellationToken);
+
+	internal Instant LogStopping() {
 		Log.Information("Stopping {Service}...", _name);
+		return Instant.Now;
+	}
+
+	internal async Task StopAsync(Instant start, CancellationToken cancellationToken) {
 		try {
 			await inner.StopAsync(cancellationToken);
 			Log.Information("Stopped {Service} in {Elapsed} ms",
@@ -79,4 +88,35 @@ public sealed class BackgroundServiceLifecycleDecorator(BackgroundService inner)
 	// StartAsync is overridden and never calls base, so this is never invoked.
 	protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
 		throw new InvalidOperationException("Unexpected error, this should never be called");
+}
+
+// The host calls StartingAsync, StartedAsync, StoppingAsync and StoppedAsync only on the services it sees
+// implementing IHostedLifecycleService, so implementing it here passes them through to the inner service.
+public sealed class HostedLifecycleServiceLifecycleDecorator(IHostedLifecycleService inner) : IHostedLifecycleService {
+	readonly HostedServiceLifecycleDecorator _logging = new(inner);
+	Instant? _stoppingSince;
+
+	public Task StartingAsync(CancellationToken cancellationToken) =>
+		inner.StartingAsync(cancellationToken);
+
+	public Task StartAsync(CancellationToken cancellationToken) =>
+		_logging.StartAsync(cancellationToken);
+
+	public Task StartedAsync(CancellationToken cancellationToken) =>
+		inner.StartedAsync(cancellationToken);
+
+	// a lifecycle service can begin stopping here, ahead of its turn to be stopped, so its stop is logged and
+	// timed from here
+	public Task StoppingAsync(CancellationToken cancellationToken) {
+		_stoppingSince = _logging.LogStopping();
+		return inner.StoppingAsync(cancellationToken);
+	}
+
+	public Task StopAsync(CancellationToken cancellationToken) =>
+		_stoppingSince is { } since
+			? _logging.StopAsync(since, cancellationToken)
+			: _logging.StopAsync(cancellationToken);
+
+	public Task StoppedAsync(CancellationToken cancellationToken) =>
+		inner.StoppedAsync(cancellationToken);
 }

@@ -41,12 +41,14 @@ using Serilog.Extensions.Logging;
 
 namespace KurrentDB;
 
-public class ClusterVNodeHostedService : IHostedService {
+public class ClusterVNodeHostedService : IHostedLifecycleService {
 	private static readonly ILogger Log = Serilog.Log.ForContext<ClusterVNodeHostedService>();
 
 	private readonly ClusterVNodeOptions _options;
 
 	public ClusterVNode Node { get; }
+
+	private Task _nodeStopped;
 
 	public ClusterVNodeHostedService(
 		ClusterVNodeOptions options,
@@ -276,6 +278,19 @@ public class ClusterVNodeHostedService : IHostedService {
 	public Task StartAsync(CancellationToken cancellationToken) =>
 		_options.Application.WhatIf ? Task.CompletedTask : Node.StartAsync(waitUntilReady: false, cancellationToken);
 
+	public Task StartingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+	public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+	// The node starts shutting down as soon as the host begins stopping, rather than when its turn comes, so it shuts
+	// down alongside the hosted services the host stops before it, such as Kestrel draining its connections.
+	public Task StoppingAsync(CancellationToken cancellationToken) {
+		_nodeStopped = Node.StopAsync(cancellationToken: cancellationToken);
+		return Task.CompletedTask;
+	}
+
 	public Task StopAsync(CancellationToken cancellationToken) =>
-		Node.StopAsync(cancellationToken: cancellationToken);
+		_nodeStopped ?? Node.StopAsync(cancellationToken: cancellationToken);
+
+	public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
