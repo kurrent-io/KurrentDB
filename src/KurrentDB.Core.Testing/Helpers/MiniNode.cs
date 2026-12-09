@@ -236,6 +236,7 @@ public class MiniNode<TLogFormat, TStreamId> : MiniNode, IAsyncDisposable {
 			});
 
 		Node = new ClusterVNode<TStreamId>(options, logFormatFactory,
+			out var stopRequested,
 			new(c => authenticationProviderFactory ?? new InternalAuthenticationProviderFactory(c, options.DefaultUser)),
 			new AuthorizationProviderFactory(
 				c => authorizationProviderFactory ?? new InternalAuthorizationProviderFactory(
@@ -248,6 +249,7 @@ public class MiniNode<TLogFormat, TStreamId> : MiniNode, IAsyncDisposable {
 			configuration: inMemConf,
 			configureAdditionalNodeServices: services => ConfigureMiniNodeServices(services, newTransforms),
 			secondaryIndexReaders: secondaryIndexReaders);
+		stopRequested.Register(() => _ = Node.StopAsync(TimeSpan.FromSeconds(20)));
 		Db = Node.Db;
 
 		Node.HttpService.SetupController(new TestController(Node.MainQueue));

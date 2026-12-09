@@ -110,6 +110,7 @@ public abstract class ClusterVNode {
 	public static ClusterVNode<TStreamId> Create<TStreamId>(
 		ClusterVNodeOptions options,
 		ILogFormatAbstractorFactory<TStreamId> logFormatAbstractorFactory,
+		out CancellationToken stopRequested,
 		AuthenticationProviderFactory authenticationProviderFactory = null,
 		AuthorizationProviderFactory authorizationProviderFactory = null,
 		VirtualStreamReader virtualStreamReader = null,
@@ -124,6 +125,7 @@ public abstract class ClusterVNode {
 		return new ClusterVNode<TStreamId>(
 			options,
 			logFormatAbstractorFactory,
+			out stopRequested,
 			authenticationProviderFactory,
 			authorizationProviderFactory,
 			virtualStreamReader,
@@ -162,6 +164,7 @@ public class ClusterVNode<TStreamId> :
 	IAsyncHandle<SystemMessage.BecomeShuttingDown>,
 	IHandle<SystemMessage.BecomeShutdown>,
 	IHandle<SystemMessage.SystemStart>,
+	IHandle<ClientMessage.RequestShutdown>,
 	IHandle<ClientMessage.ReloadConfig> {
 
 	private readonly ClusterVNodeOptions _options;
@@ -206,6 +209,7 @@ public class ClusterVNode<TStreamId> :
 	private readonly IAuthenticationProvider _authenticationProvider;
 	private readonly IAuthorizationProvider _authorizationProvider;
 	private readonly IReadIndex<TStreamId> _readIndex;
+	// never disposed: it holds no handle, and a scavenge still finishing as the node stops would fail to release it
 	private readonly SemaphoreSlimLock _switchChunksLock = new();
 
 	private readonly InMemoryBus _workerBus;
@@ -221,6 +225,7 @@ public class ClusterVNode<TStreamId> :
 	private readonly CertificateDelegates.ClientCertificateValidator _internalClientCertificateValidator;
 	private readonly CertificateDelegates.ServerCertificateValidator _externalServerCertificateValidator;
 	private readonly CertificateProvider _certificateProvider;
+	private readonly CancellationTokenSource _stopRequested = new();
 	private readonly ClusterVNodeStartup<TStreamId> _startup;
 	private readonly Func<CancellationToken, ValueTask> _start;
 	private readonly EventStoreClusterClientCache _eventStoreClusterClientCache;
@@ -253,6 +258,7 @@ public class ClusterVNode<TStreamId> :
 
 	public ClusterVNode(ClusterVNodeOptions options,
 		ILogFormatAbstractorFactory<TStreamId> logFormatAbstractorFactory,
+		out CancellationToken stopRequested,
 		AuthenticationProviderFactory authenticationProviderFactory = null,
 		AuthorizationProviderFactory authorizationProviderFactory = null,
 		VirtualStreamReader virtualStreamReader = null,
@@ -272,6 +278,7 @@ public class ClusterVNode<TStreamId> :
 		LogPluginSubsectionWarnings(configuration);
 
 		_certificateProvider = certificateProvider;
+		stopRequested = _stopRequested.Token;
 
 		ClusterVNodeOptionsValidator.Validate(options);
 
@@ -605,7 +612,7 @@ public class ClusterVNode<TStreamId> :
 
 		var shutdownService = new ShutdownService(_mainQueue, NodeInfo);
 		_mainBus.Subscribe<SystemMessage.RegisterForGracefulTermination>(shutdownService);
-		_mainBus.Subscribe<ClientMessage.RequestShutdown>(shutdownService);
+		_mainBus.Subscribe<SystemMessage.StartShutdown>(shutdownService);
 		_mainBus.Subscribe<SystemMessage.ComponentTerminated>(shutdownService);
 		_mainBus.Subscribe<SystemMessage.PeripheralShutdownTimeout>(shutdownService);
 
@@ -642,6 +649,7 @@ public class ClusterVNode<TStreamId> :
 		_mainBus.Subscribe<SystemMessage.BecomeShuttingDown>(this);
 		_mainBus.Subscribe<SystemMessage.BecomeShutdown>(this);
 		_mainBus.Subscribe<SystemMessage.SystemStart>(this);
+		_mainBus.Subscribe<ClientMessage.RequestShutdown>(this);
 		_mainBus.Subscribe<ClientMessage.ReloadConfig>(this);
 
 		// MONITORING
@@ -2031,12 +2039,9 @@ public class ClusterVNode<TStreamId> :
 	}
 
 	public override async Task StopAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default) {
-		if (Interlocked.Exchange(ref _stopCalled, 1) == 1) {
-			Log.Warning("Stop was already called.");
-			return;
-		}
-
-		_mainQueue.Publish(new ClientMessage.RequestShutdown(false, true));
+		// a later call waits for the shutdown the first one started
+		if (Interlocked.Exchange(ref _stopCalled, 1) == 0)
+			_mainQueue.Publish(new SystemMessage.StartShutdown());
 
 		var waitingSince = Instant.Now;
 		try {
@@ -2049,8 +2054,6 @@ public class ClusterVNode<TStreamId> :
 			Log.Error("Waiting for graceful shutdown was cancelled after waiting {WaitedMs} ms. The host's shutdown timeout likely expired.",
 				Instant.Now.ElapsedTimeSince(waitingSince).TotalMilliseconds);
 			throw;
-		} finally {
-			_switchChunksLock?.Dispose();
 		}
 	}
 
@@ -2063,6 +2066,10 @@ public class ClusterVNode<TStreamId> :
 		foreach (var subsystem in _subsystems ?? [])
 			await subsystem.Stop().WaitAsync(token);
 	}
+
+	// CancelAsync runs the owner's callbacks off the main queue
+	public void Handle(ClientMessage.RequestShutdown message) =>
+		_ = _stopRequested.CancelAsync();
 
 	public void Handle(SystemMessage.BecomeShutdown message) {
 		_shutdownSource.TrySetResult(true);

@@ -201,6 +201,7 @@ public class MiniClusterNode<TLogFormat, TStreamId> {
 
 		var logFormatFactory = LogFormatHelper<TLogFormat, TStreamId>.LogFormatFactory;
 		Node = new ClusterVNode<TStreamId>(options, logFormatFactory,
+			out var stopRequested,
 			new(components => new InternalAuthenticationProviderFactory(components, options.DefaultUser)),
 			new AuthorizationProviderFactory(components =>
 				new InternalAuthorizationProviderFactory(
@@ -219,6 +220,7 @@ public class MiniClusterNode<TLogFormat, TStreamId> {
 			expiryStrategy: expiryStrategy,
 			instanceId: Guid.NewGuid(),
 			debugIndex: debugIndex);
+		stopRequested.Register(() => _ = Node.StopAsync());
 		Node.HttpService.SetupController(new TestController(Node.MainQueue));
 
 		var builder = WebApplication.CreateBuilder();

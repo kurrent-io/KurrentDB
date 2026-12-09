@@ -37,6 +37,8 @@ public class ClusterVNodeApp : IAsyncDisposable {
     };
 
     WebApplication? App { get; set; }
+    Task? _stoppedOnRequest;
+    CancellationTokenRegistration _stopOnRequest;
 
     public WebApplication? WebApp => App;
     public IEnumerable<string> ServerUrls => App?.Urls ?? Enumerable.Empty<string>();
@@ -49,7 +51,7 @@ public class ClusterVNodeApp : IAsyncDisposable {
         var options = GetClusterVNodeOptions(settings)
             .WithPlugableComponent(new ConnectorsPlugin());
 
-        var esdb = new ClusterVNodeHostedService(options, new OptionsCertificateProvider(), options.ConfigurationRoot);
+        var esdb = new ClusterVNodeHostedService(options, new OptionsCertificateProvider(), options.ConfigurationRoot, out var stopRequested);
 
         var builder = WebApplication.CreateSlimBuilder()
             .With(x => {
@@ -66,9 +68,13 @@ public class ClusterVNodeApp : IAsyncDisposable {
 	        });
         });
 
-        App = builder.Build().With(x => NodeWebApplication.Configure(x, esdb));
+        var app = builder.Build().With(x => NodeWebApplication.Configure(x, esdb));
+        App = app;
 
-        await App.StartAsync();
+        await app.StartAsync();
+
+        // registered once the host has started, so a request that came while it was starting stops it only now
+        _stopOnRequest = stopRequested.Register(() => _stoppedOnRequest = app.StopAsync());
 
         await NodeReadinessProbe.WaitUntilReady(esdb.Node, readinessTimeout);
 
@@ -76,8 +82,16 @@ public class ClusterVNodeApp : IAsyncDisposable {
     }
 
     public async ValueTask DisposeAsync() {
-        if (App is not null)
-            await App.DisposeAsync();
+        // waits for the callback if it is running, so a stop it is starting is seen below
+        await _stopOnRequest.DisposeAsync();
+
+        try {
+            if (_stoppedOnRequest is not null)
+                await _stoppedOnRequest;
+        } finally {
+            if (App is not null)
+                await App.DisposeAsync();
+        }
     }
 
     static ClusterVNodeOptions GetClusterVNodeOptions(Dictionary<string, string?> settings) {

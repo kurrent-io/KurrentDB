@@ -18,6 +18,11 @@ public static partial class SystemMessage {
 	public partial class SystemInit : Message {
 	}
 
+	// Starts the node's shutdown. Only ClusterVNode.StopAsync publishes it: anything else that wants the node
+	// stopped publishes ClientMessage.RequestShutdown.
+	[DerivedMessage(CoreMessage.System)]
+	public partial class StartShutdown : Message;
+
 	// After a select subset of core services are initialised we send this
 	// Notice that the system is starting
 	[DerivedMessage(CoreMessage.System)]
