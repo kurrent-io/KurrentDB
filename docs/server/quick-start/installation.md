@@ -273,9 +273,12 @@ Keep automatic updates and automatic restarts, but give each node its own fixed 
 OnCalendar=
 OnCalendar=Mon 03:00
 RandomizedDelaySec=0
+Persistent=false
 ```
 
 For example, use `Mon 03:00` on the first node, `Tue 03:00` on the second, and `Wed 03:00` on the third. Leave enough time between windows for a node to restart, rebuild its index, and catch up with the cluster.
+
+`Persistent=false` makes a node that was powered off during its window wait for its next window, rather than installing updates as soon as it starts. Without it, nodes that are started together could restart KurrentDB together.
 
 With this option no manual restarts are needed and nodes always run the updated libraries. However, restarts still happen unattended, each restart of the leader causes an election, and the cluster has reduced fault tolerance while a node is restarting. Security updates are also installed up to a week after they are released rather than within a day.
 
