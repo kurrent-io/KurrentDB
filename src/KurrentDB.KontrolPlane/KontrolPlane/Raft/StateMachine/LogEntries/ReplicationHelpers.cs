@@ -129,7 +129,6 @@ internal static class ReplicationHelpers {
 
 		public async ValueTask<bool> AcquireLeaseAsync(string leaseId,
 			long expectedVersion,
-			long version,
 			Guid ownerId,
 			DateTimeOffset createdAt,
 			CancellationToken token) {
@@ -138,7 +137,6 @@ internal static class ReplicationHelpers {
 				new ProtobufLogEntry<AcquireLease>(new() {
 						LeaseId = leaseId,
 						ExpectedVersion = expectedVersion,
-						Version = version,
 						OwnerId = ByteString.CopyFrom(ownerId.ToByteArray()),
 						CreatedAtUnixMs = createdAt.ToUnixTimeMilliseconds(),
 					})
@@ -148,14 +146,12 @@ internal static class ReplicationHelpers {
 
 		public async ValueTask<bool> ReleaseLeaseAsync(string leaseId,
 			long expectedVersion,
-			long version,
 			CancellationToken token) {
 			var box = new StrongBox<bool>();
 			await raft.ReplicateAsync(
 				new ProtobufLogEntry<ReleaseLease>(new() {
 						LeaseId = leaseId,
 						ExpectedVersion = expectedVersion,
-						Version = version,
 					})
 					{ Term = raft.Term, Context = box }, token);
 			return box.Value;

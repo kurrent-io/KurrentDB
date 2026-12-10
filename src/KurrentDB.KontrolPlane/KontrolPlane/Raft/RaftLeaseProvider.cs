@@ -219,11 +219,14 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		if (!_stamps.TryUpdate(leaseId, pending, expected))
 			return false;
 
+		// The state machine increments the version of the lease on every replicated transition
+		Debug.Assert(update.Version == expected.Version + 1L);
+
 		var result = false;
 		try {
 			result = update.CreatedAt == default // released lease has default CreatedAt
-				? await raft.ReleaseLeaseAsync(leaseId, expected.Version, update.Version, token)
-				: await raft.AcquireLeaseAsync(leaseId, expected.Version, update.Version, update.OwnerId, update.CreatedAt, token);
+				? await raft.ReleaseLeaseAsync(leaseId, expected.Version, token)
+				: await raft.AcquireLeaseAsync(leaseId, expected.Version, update.OwnerId, update.CreatedAt, token);
 		} finally {
 			// The entry is applied by ReplicateAsync, so the stamp for the new version is visible after the state.
 			// If the transition is not completed successfully, the marker is removed, so the next observation gets

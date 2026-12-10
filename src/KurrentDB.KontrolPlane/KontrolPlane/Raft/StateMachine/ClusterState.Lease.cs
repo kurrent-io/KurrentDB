@@ -33,12 +33,11 @@ partial class ClusterState {
 		=> Update<DeleteLeaseStmt, bool>(new(command), info);
 
 	// Compare-and-set: returns false if the version of the lease doesn't match to the expected one.
-	// The version is allowed to remain the same to support durable renewal by the same owner
+	// Acquisition always increments the version. The renewal by the same owner keeps the version,
+	// so it's never replicated (see RaftLeaseProvider)
 	public bool Update(AcquireLease command, in CommandInfo info) {
 		bool result;
-		if (command.Version >= command.ExpectedVersion
-		    && command.CreatedAtUnixMs != ReleasedLeaseTimestamp
-		    && command.OwnerId.ToUInt128() != UInt128.Zero) {
+		if (command.CreatedAtUnixMs != ReleasedLeaseTimestamp && command.OwnerId.ToUInt128() != UInt128.Zero) {
 			result = Update<AcquireLeaseStmt, bool>(new(command), info);
 		} else {
 			AdvanceStateMachine(info);
@@ -50,17 +49,8 @@ partial class ClusterState {
 
 	// Compare-and-set: returns false if the version of the lease doesn't match to the expected one.
 	// Release always increments the version
-	public bool Update(ReleaseLease command, in CommandInfo info) {
-		bool result;
-		if (command.Version > command.ExpectedVersion) {
-			result = Update<ReleaseLeaseStmt, bool>(new(command), info);
-		} else {
-			AdvanceStateMachine(info);
-			result = false;
-		}
-
-		return result;
-	}
+	public bool Update(ReleaseLease command, in CommandInfo info)
+		=> Update<ReleaseLeaseStmt, bool>(new(command), info);
 
 	// Compare-and-set: returns false if the lease is not held by the owner at the expected version.
 	// Only the metadata is replaced, so the update doesn't change the version and doesn't renew the lease
@@ -136,59 +126,55 @@ file readonly struct DeleteLeaseStmt(DeleteLease command)
 
 [StructLayout(LayoutKind.Auto)]
 file readonly struct AcquireLeaseStmt(AcquireLease command)
-	: IPreparedStatement<(string LeaseId, long ExpectedVersion, long Version, UInt128 OwnerId, long CreatedAt)>,
+	: IPreparedStatement<(string LeaseId, long ExpectedVersion, UInt128 OwnerId, long CreatedAt)>,
 		ISupplier<DuckDBAdvancedConnection, bool> {
 	// The metadata is changed by UpdateLeaseMetadataStmt only, so the acquisition cannot restore the stale metadata
 	public static ReadOnlySpan<byte> CommandText => """
 	                                                UPDATE lease
-	                                                SET version = $3, owner_id = $4, created_at = $5
+	                                                SET version = version + 1, owner_id = $3, created_at = $4
 	                                                WHERE id = $1 AND version = $2;
 	                                                """u8;
 
 	public static StatementBindingResult Bind(
-		in (string LeaseId, long ExpectedVersion, long Version, UInt128 OwnerId, long CreatedAt) args,
+		in (string LeaseId, long ExpectedVersion, UInt128 OwnerId, long CreatedAt) args,
 		PreparedStatement source) => new(source) {
 		args.LeaseId,
 		args.ExpectedVersion,
-		args.Version,
 		args.OwnerId,
 		args.CreatedAt,
 	};
 
 	bool ISupplier<DuckDBAdvancedConnection, bool>.Invoke(DuckDBAdvancedConnection connection)
-		=> connection.ExecuteNonQuery<(string, long, long, UInt128, long), AcquireLeaseStmt>(new(
+		=> connection.ExecuteNonQuery<(string, long, UInt128, long), AcquireLeaseStmt>(new(
 			command.LeaseId,
 			command.ExpectedVersion,
-			command.Version,
 			command.OwnerId.ToUInt128(),
 			command.CreatedAtUnixMs)) > 0L;
 }
 
 [StructLayout(LayoutKind.Auto)]
 file readonly struct ReleaseLeaseStmt(ReleaseLease command)
-	: IPreparedStatement<(string LeaseId, long ExpectedVersion, long Version, long CreatedAt)>,
+	: IPreparedStatement<(string LeaseId, long ExpectedVersion, long CreatedAt)>,
 		ISupplier<DuckDBAdvancedConnection, bool> {
 	// The metadata is changed by UpdateLeaseMetadataStmt only, so the release cannot restore the stale metadata
 	public static ReadOnlySpan<byte> CommandText => """
 	                                                UPDATE lease
-	                                                SET version = $3, owner_id = 0, created_at = $4
+	                                                SET version = version + 1, owner_id = 0, created_at = $3
 	                                                WHERE id = $1 AND version = $2;
 	                                                """u8;
 
 	public static StatementBindingResult Bind(
-		in (string LeaseId, long ExpectedVersion, long Version, long CreatedAt) args,
+		in (string LeaseId, long ExpectedVersion, long CreatedAt) args,
 		PreparedStatement source) => new(source) {
 		args.LeaseId,
 		args.ExpectedVersion,
-		args.Version,
 		args.CreatedAt,
 	};
 
 	bool ISupplier<DuckDBAdvancedConnection, bool>.Invoke(DuckDBAdvancedConnection connection)
-		=> connection.ExecuteNonQuery<(string, long, long, long), ReleaseLeaseStmt>(new(
+		=> connection.ExecuteNonQuery<(string, long, long), ReleaseLeaseStmt>(new(
 			command.LeaseId,
 			command.ExpectedVersion,
-			command.Version,
 			ReleasedLeaseTimestamp)) > 0L;
 }
 

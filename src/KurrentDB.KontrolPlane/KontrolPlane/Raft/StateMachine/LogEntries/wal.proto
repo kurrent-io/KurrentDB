@@ -84,22 +84,22 @@ message DeleteLease
   string leaseId = 1;
 }
 
-// Compare-and-set transition of the lease to the acquired state
+// Compare-and-set transition of the lease to the acquired state.
+// The transition always increments the version, so the new version is not stored
 message AcquireLease
 {
   string leaseId = 1;
   int64 expectedVersion = 2;
-  int64 version = 3;
-  bytes ownerId = 4;
-  int64 createdAtUnixMs = 5;
+  bytes ownerId = 3;
+  int64 createdAtUnixMs = 4;
 }
 
-// Compare-and-set transition of the lease to the released state
+// Compare-and-set transition of the lease to the released state.
+// The transition always increments the version, so the new version is not stored
 message ReleaseLease
 {
   string leaseId = 1;
   int64 expectedVersion = 2;
-  int64 version = 3;
 }
 
 // Compare-and-set replacement of the metadata of the lease held by the owner at the expected version.
