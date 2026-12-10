@@ -31,7 +31,7 @@ public class ShutdownServiceTests {
 		var terminated = false;
 
 		sut.Handle(new SystemMessage.RegisterForGracefulTermination("foo", () => terminated = true));
-		sut.Handle(new ClientMessage.RequestShutdown(true, true));
+		sut.Handle(new SystemMessage.StartShutdown());
 		sut.Handle(new SystemMessage.ComponentTerminated("foo"));
 
 		Assert.True(terminated);
@@ -47,7 +47,7 @@ public class ShutdownServiceTests {
 
 		sut.Handle(new SystemMessage.RegisterForGracefulTermination("foo", () => notCalled = false));
 		sut.Handle(new SystemMessage.ComponentTerminated("foo"));
-		sut.Handle(new ClientMessage.RequestShutdown(true, true));
+		sut.Handle(new SystemMessage.StartShutdown());
 
 		// Proof that callback in the RegisterForGraceFulTermination message was never called.
 		Assert.True(notCalled);
@@ -61,7 +61,7 @@ public class ShutdownServiceTests {
 		var called = false;
 
 		sut.Handle(new SystemMessage.RegisterForGracefulTermination("foo", () => called = true));
-		sut.Handle(new ClientMessage.RequestShutdown(true, true));
+		sut.Handle(new SystemMessage.StartShutdown());
 		sut.Handle(new SystemMessage.PeripheralShutdownTimeout());
 
 		Assert.True(called);

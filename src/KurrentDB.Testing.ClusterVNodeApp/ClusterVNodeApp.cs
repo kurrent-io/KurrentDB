@@ -58,6 +58,10 @@ public class ClusterVNodeApp : IAsyncDisposable {
 	}
 
 	long _started;
+	readonly CancellationToken _stopRequested;
+	Task _webStarted = Task.CompletedTask;
+	// shared by a request to stop and by disposal, so the host is only stopped once
+	readonly Lazy<Task> _webStopped;
 
     CertificateProvider ConfigureCertificateProvider(ClusterVNodeOptions options) {
         return new OptionsCertificateProvider();
@@ -122,7 +126,9 @@ public class ClusterVNodeApp : IAsyncDisposable {
 		var svc = new ClusterVNodeHostedService(
             ServerOptions,
             ConfigureCertificateProvider(ServerOptions),
-            ServerOptions.ConfigurationRoot);
+            ServerOptions.ConfigurationRoot,
+            out _stopRequested);
+		_webStopped = new(StopOnceStartedAsync);
 
 		var builder = WebApplication.CreateSlimBuilder();
 
@@ -157,7 +163,7 @@ public class ClusterVNodeApp : IAsyncDisposable {
 				// The Kontrol Plane appoints the leader after the system is ready
 				requireLeader: ServerOptions.ClusterIsUsingKontrolPlane))
 			.Configure<HostOptions>(host => {
-				host.ShutdownTimeout                    = ClusterVNode.ShutdownTimeout; // this should be configurable in the real world
+				host.ShutdownTimeout                    = NodeWebApplication.ShutdownTimeout; // this should be configurable in the real world
 				host.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost;
 			});
 
@@ -231,7 +237,11 @@ public class ClusterVNodeApp : IAsyncDisposable {
 
 	    Logger.LogDebug("Server starting...");
 
-        _ = Web.StartAsync();
+        _webStarted = Web.StartAsync();
+
+        // registered once the start is under way, so a request that came while the node was starting, before
+        // Web.StartAsync returned, still waits for the start to finish
+        _stopRequested.Register(() => _ = _webStopped.Value);
 
 	    await Web.Services
 	        .GetRequiredService<NodeReadinessProbe>()
@@ -240,13 +250,24 @@ public class ClusterVNodeApp : IAsyncDisposable {
         Logger.LogDebug("Server ready");
     }
 
+    // a request to stop that comes while the host is starting waits for the start to finish
+    async Task StopOnceStartedAsync() {
+        // a host that failed to start, or is still starting, may have started some of its services. A start
+        // that is taking too long is not waited for, so disposal can't hang on it
+        await _webStarted.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await Web.StopAsync();
+    }
+
     protected virtual ValueTask DisposeAsyncCore() => ValueTask.CompletedTask;
 
     public async ValueTask DisposeAsync() {
         Logger.LogDebug("Server stopping...");
         await DisposeAsyncCore();
-        await Web.StopAsync();
-        await Web.DisposeAsync();
+        try {
+            await _webStopped.Value;
+        } finally {
+            await Web.DisposeAsync();
+        }
         GC.SuppressFinalize(this);
     }
 

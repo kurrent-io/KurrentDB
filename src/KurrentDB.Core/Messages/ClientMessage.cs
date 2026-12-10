@@ -36,11 +36,7 @@ public enum OperationResult {
 
 public static partial class ClientMessage {
 	[DerivedMessage(CoreMessage.Client)]
-	public partial class RequestShutdown(bool exitProcess, bool shutdownHttp) : Message {
-		public readonly bool ExitProcess = exitProcess;
-
-		public readonly bool ShutdownHttp = shutdownHttp;
-	}
+	public partial class RequestShutdown : Message;
 
 	[DerivedMessage(CoreMessage.Client)]
 	public partial class ReloadConfig : Message;

@@ -18,6 +18,11 @@ public static partial class SystemMessage {
 	public partial class SystemInit : Message {
 	}
 
+	// Starts the node's shutdown. Only ClusterVNode.StopAsync publishes it: anything else that wants the node
+	// stopped publishes ClientMessage.RequestShutdown.
+	[DerivedMessage(CoreMessage.System)]
+	public partial class StartShutdown : Message;
+
 	// After a select subset of core services are initialised we send this
 	// Notice that the system is starting
 	[DerivedMessage(CoreMessage.System)]
@@ -102,14 +107,8 @@ public static partial class SystemMessage {
 
 	[DerivedMessage(CoreMessage.System)]
 	public partial class BecomeShuttingDown : StateChangeMessage {
-		public readonly bool ShutdownHttp;
-		public readonly bool ExitProcess;
-
-		public BecomeShuttingDown(Guid correlationId, bool exitProcess, bool shutdownHttp) : base(correlationId,
-			VNodeState.ShuttingDown) {
-			ShutdownHttp = shutdownHttp;
+		public BecomeShuttingDown(Guid correlationId) : base(correlationId, VNodeState.ShuttingDown) {
 			Ensure.NotEmptyGuid(correlationId, "correlationId");
-			ExitProcess = exitProcess;
 		}
 	}
 

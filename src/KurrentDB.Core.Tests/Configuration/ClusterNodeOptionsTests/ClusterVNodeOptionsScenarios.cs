@@ -45,6 +45,7 @@ public abstract class SingleNodeScenario<TLogFormat, TStreamId> : SpecificationW
 			.Secure(new X509Certificate2Collection(ssl_connections.GetRootCertificate()),
 				ssl_connections.GetServerCertificate()));
 		_node = new ClusterVNode<TStreamId>(_options, _logFormatFactory,
+			out var stopRequested,
 			new AuthenticationProviderFactory(c =>
 				new InternalAuthenticationProviderFactory(c, _options.DefaultUser)),
 			new AuthorizationProviderFactory(c => new InternalAuthorizationProviderFactory(
@@ -53,6 +54,7 @@ public abstract class SingleNodeScenario<TLogFormat, TStreamId> : SpecificationW
 					options.Application.AllowAnonymousStreamAccess,
 					options.Application.OverrideAnonymousEndpointAccessForGossip).Create(c.MainQueue)]))),
 			certificateProvider: new OptionsCertificateProvider());
+		stopRequested.Register(() => _ = _node.StopAsync());
 
 		_node.Db.TransformManager.LoadTransforms([new IdentityDbTransform()]);
 		_node.Db.TransformManager.SetActiveTransform(TransformType.Identity);
@@ -90,6 +92,7 @@ public abstract class ClusterMemberScenario<TLogFormat, TStreamId> {
 			.Secure(new X509Certificate2Collection(ssl_connections.GetRootCertificate()),
 				ssl_connections.GetServerCertificate()));
 		_node = new ClusterVNode<TStreamId>(_options, _logFormatFactory,
+			out var stopRequested,
 			new AuthenticationProviderFactory(_ =>
 				new InternalAuthenticationProviderFactory(_, _options.DefaultUser)),
 			new AuthorizationProviderFactory(c => new InternalAuthorizationProviderFactory(
@@ -99,6 +102,7 @@ public abstract class ClusterMemberScenario<TLogFormat, TStreamId> {
 					_options.Application.OverrideAnonymousEndpointAccessForGossip).Create(c.MainQueue)]))),
 			licenseProvider: new TestLicenseProvider(MultiNodeClusterLicenseMonitor.Entitlement),
 			certificateProvider: new OptionsCertificateProvider());
+		stopRequested.Register(() => _ = _node.StopAsync());
 
 		_node.Db.TransformManager.LoadTransforms([new IdentityDbTransform()]);
 		_node.Db.TransformManager.SetActiveTransform(TransformType.Identity);

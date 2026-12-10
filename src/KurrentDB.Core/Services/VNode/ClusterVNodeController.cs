@@ -26,7 +26,7 @@ namespace KurrentDB.Core.Services.VNode;
 
 public abstract class ClusterVNodeController {
 	protected static readonly ILogger Log = Serilog.Log.ForContext<ClusterVNodeController>();
-	public static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
+	public static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(4);
 }
 
 public sealed class ClusterVNodeController<TStreamId> : ClusterVNodeController {
@@ -87,8 +87,6 @@ public sealed class ClusterVNodeController<TStreamId> : ClusterVNodeController {
 
 	private readonly Dictionary<string, ServiceState> _initializedServices = [];
 	private bool _publishedSystemStart;
-
-	private bool _exitProcessOnShutdown;
 
 	public ClusterVNodeController(
 		QueueStatsManager statsManager,
@@ -712,7 +710,6 @@ public sealed class ClusterVNodeController<TStreamId> : ClusterVNodeController {
 
 		Log.Information("========== [{httpEndPoint}] IS SHUTTING DOWN...", _nodeInfo.HttpEndPoint);
 		_leadershipCorrelator.ResetLeader();
-		_exitProcessOnShutdown = message.ExitProcess;
 		State = VNodeState.ShuttingDown;
 		_mainQueue.Publish(TimerMessage.Schedule.Create(ShutdownTimeout, _publishEnvelope,
 			new SystemMessage.ShutdownTimeout()));
@@ -733,10 +730,6 @@ public sealed class ClusterVNodeController<TStreamId> : ClusterVNodeController {
 			_mainQueue.RequestStop();
 		} catch (Exception exc) {
 			Log.Error(exc, "Error when stopping workers/main queue.");
-		}
-
-		if (_exitProcessOnShutdown) {
-			Application.Exit(ExitCode.Success, "Shutdown and exit from process was requested.");
 		}
 	}
 
@@ -1482,7 +1475,7 @@ public sealed class ClusterVNodeController<TStreamId> : ClusterVNodeController {
 					_nodeInfo.HttpEndPoint,
 					leader.ReplicationEndPoint,
 					message.LeaderId);
-				task = _outputBus.DispatchAsync(new ClientMessage.RequestShutdown(exitProcess: true, shutdownHttp: true), token);
+				task = _outputBus.DispatchAsync(new ClientMessage.RequestShutdown(), token);
 			} else {
 				task = ValueTask.CompletedTask;
 			}

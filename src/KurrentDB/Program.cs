@@ -2,6 +2,7 @@
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using KurrentDB;
@@ -98,7 +99,7 @@ try {
 	});
 
 	options = options.RegisterNonTrimmablePlugins();
-	var hostedService = new ClusterVNodeHostedService(options, certificateProvider, configuration);
+	var hostedService = new ClusterVNodeHostedService(options, certificateProvider, configuration, out var stopRequested);
 	await Run(hostedService);
 
 	return await exitCodeSource.Task;
@@ -117,7 +118,7 @@ try {
 			builder.Logging.ClearProviders().AddSerilog();
 			builder.Services.Configure<KestrelServerOptions>(configuration.GetSection("Kestrel"));
 			builder.Services.Configure<HostOptions>(x => {
-				x.ShutdownTimeout = ClusterVNode.ShutdownTimeout + TimeSpan.FromSeconds(1);
+				x.ShutdownTimeout = NodeWebApplication.ShutdownTimeout;
 #if DEBUG
 				x.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost;
 #else
@@ -132,9 +133,9 @@ try {
 				EmbeddedUI.ConfigureServices(builder.Services);
 			NodePreflight.WriteHostEnvironment(builder.Environment);
 
-			NodeWebApplication.LogHostedServiceLifecycle(builder.Services);
+			NodeWebApplication.LogHostedServiceLifecycle(builder);
 
-			var app = builder.Build();
+			await using var app = builder.Build();
 
 			// the shutdown guard has to see a circuit request before the node's endpoints claim it
 			if (!options.Interface.DisableAdminUi)
@@ -145,7 +146,17 @@ try {
 			if (!options.Interface.DisableAdminUi)
 				EmbeddedUI.Configure(app);
 
-			await app.RunAsync(token);
+			await app.StartAsync(token);
+
+			// after the host's own handlers, so these run first: on Windows its SIGTERM handler blocks for the shutdown timeout
+			using var sigterm = LogStopSignal(PosixSignal.SIGTERM);
+			using var sigint = LogStopSignal(PosixSignal.SIGINT);
+			using var sigquit = LogStopSignal(PosixSignal.SIGQUIT);
+
+			// not passed to StartAsync, so a request to stop that comes during startup stops the host once it has
+			// started rather than abandoning the start
+			using var stopping = CancellationTokenSource.CreateLinkedTokenSource(token, stopRequested);
+			await app.WaitForShutdownAsync(stopping.Token);
 
 			exitCodeSource.TrySetResult(0);
 		} catch (OperationCanceledException) {
@@ -164,6 +175,10 @@ try {
 } finally {
 	await Log.CloseAndFlushAsync();
 }
+
+static PosixSignalRegistration LogStopSignal(PosixSignal signal) =>
+	PosixSignalRegistration.Create(signal, c =>
+		Log.Information("Stopping the node since {Signal} has been received.", c.Signal));
 
 void ConfigureThreadPool() {
 	ThreadPool.GetMinThreads(out var minWorkerThreads1, out var minCompletionPortThreads1);

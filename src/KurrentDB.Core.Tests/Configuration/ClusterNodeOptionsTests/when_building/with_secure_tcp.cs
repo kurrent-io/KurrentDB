@@ -92,6 +92,7 @@ public class with_secure_tcp_endpoints_and_no_certificates<TLogFormat, TStreamId
 			.WithExternalTcpOn(externalSecTcp);
 		try {
 			_ = new ClusterVNode<TStreamId>(_options, LogFormatHelper<TLogFormat, TStreamId>.LogFormatFactory,
+				out _,
 				certificateProvider: new OptionsCertificateProvider());
 		} catch (Exception ex) {
 			_caughtException = ex;

@@ -4,7 +4,9 @@
 using System;
 using System.Linq;
 using System.Net;
+using System.Diagnostics;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 using KurrentDB.Core.Services.Transport.Http;
 using Microsoft.AspNetCore.Builder;
@@ -12,6 +14,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using NUnit.Framework;
 
 namespace KurrentDB.Core.Tests.Http.HttpProtocols;
@@ -33,15 +36,24 @@ public class Startup : IStartup {
 
 [TestFixture]
 public class clear_text_http_multiplexing_middleware {
+	private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(30);
+
 	private WebApplication _host;
 	private string _endpoint;
+	private TaskCompletionSource _connectionAccepted;
 
 	[SetUp]
 	public async Task SetUp() {
 		var startup = new Startup();
 		var builder = WebApplication.CreateBuilder();
+		builder.Services.Configure<HostOptions>(x => x.ShutdownTimeout = ShutdownTimeout);
+		_connectionAccepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		builder.WebHost.UseKestrel(server => {
 			server.Listen(IPAddress.Loopback, 0, listenOptions => {
+				listenOptions.Use(next => context => {
+					_connectionAccepted.TrySetResult();
+					return next(context);
+				});
 				listenOptions.Use(next => new ClearTextHttpMultiplexingMiddleware(next).OnConnectAsync);
 			});
 		});
@@ -80,4 +92,16 @@ public class clear_text_http_multiplexing_middleware {
 		Assert.AreEqual("hello", await result.Content.ReadAsStringAsync());
 	}
 
+	[Test]
+	public async Task silent_connection_does_not_hold_up_shutdown() {
+		var uri = new Uri(_endpoint);
+		using var client = new TcpClient();
+		await client.ConnectAsync(uri.Host, uri.Port);
+		await _connectionAccepted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+		var stopwatch = Stopwatch.StartNew();
+		await _host.StopAsync();
+
+		Assert.Less(stopwatch.Elapsed, ShutdownTimeout / 2);
+	}
 }

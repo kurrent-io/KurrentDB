@@ -194,23 +194,23 @@ internal partial class PersistentSubscriptions {
 			_channel = Channel.CreateBounded<(ResolvedEvent, int)>(new BoundedChannelOptions(bufferSize) {
 				SingleReader = true,
 				SingleWriter = false,
+				// OnMessage must not wait. Replies aren't serialized, so with Wait a drop could complete the channel
+				// ahead of events still waiting to be written, and waiting writes would pile up beyond bufferSize.
 				FullMode = BoundedChannelFullMode.DropWrite
 			});
-
-			var semaphore = new SemaphoreSlim(1, 1);
 
 			switch (streamName) {
 				case SystemStreams.AllStream:
 					publisher.Publish(new ClientMessage.ConnectToPersistentSubscriptionToAll(correlationId,
 						correlationId,
-						new ContinuationEnvelope(OnMessage, semaphore, _cancellationToken), correlationId,
+						new ContinuationEnvelope(OnMessage, _cancellationToken), correlationId,
 						connectionName,
 						groupName, bufferSize, string.Empty, user));
 					break;
 				default:
 					publisher.Publish(new ClientMessage.ConnectToPersistentSubscriptionToStream(correlationId,
 						correlationId,
-						new ContinuationEnvelope(OnMessage, semaphore, _cancellationToken), correlationId,
+						new ContinuationEnvelope(OnMessage, _cancellationToken), correlationId,
 						connectionName,
 						groupName, streamName, bufferSize, string.Empty, user));
 					break;
