@@ -133,10 +133,10 @@ partial class RaftKontroller : ILeaseManager {
 		}
 	}
 
-	async ValueTask<bool> ILeaseProvider.TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token) {
+	async ValueTask<long?> ILeaseProvider.TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token) {
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
-			return await _leases.ReleaseAsync(leaseId, ownerId, tokenSource.Token) is not null;
+			return await _leases.ReleaseAsync(leaseId, ownerId, tokenSource.Token);
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
 		} catch (OperationCanceledException e) when (e.CausedBy(tokenSource, _lifecycleToken)) {

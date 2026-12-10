@@ -95,15 +95,10 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 	}
 
 	/// <inheritdoc/>
-	protected override async ValueTask<long?> ReleaseCoreAsync(CancellationToken token) {
-		// The successful release means that the lease was held by this owner at the last known version,
-		// because only the owner can change the version of the held lease. The release increments the version by one.
-		// If the response is lost, the client repeats the request that reports false, so the version is not guessed.
-		var currentVersion = Version;
-		return await _client.TryReleaseAsync(LeaseId, OwnerId, token)
-			? currentVersion + 1L
-			: null;
-	}
+	// The version is reported by the provider, because the known version can be stale, e.g., if the repeated acquisition
+	// by the same owner has succeeded, but its response is not received because of the cancellation
+	protected override ValueTask<long?> ReleaseCoreAsync(CancellationToken token)
+		=> _client.TryReleaseAsync(LeaseId, OwnerId, token);
 
 	// The remaining time is measured by the consumer from the moment the request has been sent
 	private static AcquisitionResult ToAcquisitionResult(in LeaseInfo info) => new() {

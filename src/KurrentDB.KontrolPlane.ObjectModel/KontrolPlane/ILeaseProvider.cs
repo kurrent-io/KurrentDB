@@ -147,12 +147,12 @@ public interface ILeaseProvider {
 	/// <param name="ownerId">The identifier of the owner.</param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns>
-	/// <see langword="true"/> if the lease is released; <see langword="false"/> if the lease doesn't exist,
+	/// The version of the released lease; or <see langword="null"/> if the lease doesn't exist,
 	/// it's not held by <paramref name="ownerId"/>, or it has been changed concurrently.
 	/// </returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
 	/// <exception cref="ArgumentException"><paramref name="ownerId"/> is <see cref="Guid.Empty"/>.</exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
-	ValueTask<bool> TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token = default);
+	ValueTask<long?> TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token = default);
 }

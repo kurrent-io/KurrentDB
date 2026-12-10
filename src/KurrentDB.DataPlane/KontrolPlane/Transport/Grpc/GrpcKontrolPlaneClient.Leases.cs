@@ -99,7 +99,7 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 	private static ArgumentException MetadataTooLarge(ArgumentException e)
 		=> new(e.Message, "metadata", e.InnerException);
 
-	async ValueTask<bool> ILeaseProvider.TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token) {
+	async ValueTask<long?> ILeaseProvider.TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 
 		var response = await InvokeOnLeaderAsync(
@@ -107,6 +107,6 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 			static (client, request, token) => client.ReleaseLeaseAsync(request, cancellationToken: token),
 			token);
 
-		return response.Success;
+		return response.HasVersion ? response.Version : null;
 	}
 }

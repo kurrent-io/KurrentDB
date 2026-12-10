@@ -101,7 +101,7 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	public override async Task<ReleaseLeaseResponse> Release(ReleaseLeaseRequest request, ServerCallContext context) {
 		var provider = await PrepareAsync(request, ReleaseLeaseValidator.Instance, AcquireOperation, context);
 
-		return await provider.TryReleaseAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken)
+		return await provider.TryReleaseAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken) is not null
 			? new()
 			: throw ApiErrors.LeaseNotHeld(request.Name, request.OwnerId);
 	}

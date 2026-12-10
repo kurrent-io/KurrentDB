@@ -28,7 +28,7 @@ partial class RaftKontrollerTests {
 		// taken by another owner
 		Assert.Null(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
 		Assert.Null(await Leases.TryRenewAsync(leaseId, owner2, TestToken));
-		Assert.False(await Leases.TryReleaseAsync(leaseId, owner2, TestToken));
+		Assert.Null(await Leases.TryReleaseAsync(leaseId, owner2, TestToken));
 
 		// renewal is performed in memory, the version remains the same
 		var commitIndex = _kontroller.GetClusterInfo().LastCommittedEntryIndex;
@@ -52,8 +52,9 @@ partial class RaftKontrollerTests {
 		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version - 1L, metadata, TestToken));
 		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version + 1L, metadata, TestToken));
 
-		Assert.True(await Leases.TryReleaseAsync(leaseId, owner1, TestToken));
-		Assert.False(await Leases.TryReleaseAsync(leaseId, owner1, TestToken));
+		// the release increments the version
+		Assert.Equal(version + 1L, await Leases.TryReleaseAsync(leaseId, owner1, TestToken));
+		Assert.Null(await Leases.TryReleaseAsync(leaseId, owner1, TestToken));
 		Assert.Null(await Leases.TryRenewAsync(leaseId, owner1, TestToken));
 		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, metadata, TestToken));
 
@@ -63,7 +64,7 @@ partial class RaftKontrollerTests {
 		Assert.Equal(newMetadata, acquired.Metadata.ToArray());
 
 		// the update made within the previous ownership epoch of the same owner is rejected
-		Assert.True(await Leases.TryReleaseAsync(leaseId, owner2, TestToken));
+		Assert.NotNull(await Leases.TryReleaseAsync(leaseId, owner2, TestToken));
 		var reacquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
 		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner2, acquired.LeaseInfo.Version, metadata, TestToken));
 		Assert.True(await Leases.TryUpdateMetadataAsync(leaseId, owner2, reacquired.LeaseInfo.Version, metadata, TestToken));

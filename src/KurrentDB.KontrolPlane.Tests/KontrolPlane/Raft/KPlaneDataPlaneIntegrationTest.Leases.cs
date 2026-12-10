@@ -40,12 +40,12 @@ partial class KPlaneDataPlaneIntegrationTest {
 			Assert.Equal(acquired.LeaseInfo.Version, renewed.Version);
 
 			// the released lease can be acquired immediately, metadata is preserved
-			Assert.False(await leases.TryReleaseAsync(leaseId, owner2, TestToken));
-			Assert.True(await leases.TryReleaseAsync(leaseId, owner1, TestToken));
+			Assert.Null(await leases.TryReleaseAsync(leaseId, owner2, TestToken));
+			Assert.NotNull(await leases.TryReleaseAsync(leaseId, owner1, TestToken));
 			acquired = Assert.NotNull(await leases.TryAcquireAsync(leaseId, owner2, TestToken));
 			Assert.True(acquired.LeaseInfo.Version > renewed.Version);
 			Assert.Equal(new byte[] { 4, 5 }, acquired.Metadata.ToArray());
-			Assert.True(await leases.TryReleaseAsync(leaseId, owner2, TestToken));
+			Assert.NotNull(await leases.TryReleaseAsync(leaseId, owner2, TestToken));
 
 			// the consumer updates the metadata within its ownership epoch
 			await using (var consumer = leases.GetLease(leaseId)) {
@@ -59,7 +59,13 @@ partial class KPlaneDataPlaneIntegrationTest {
 
 				Assert.True(await consumer.TryRenewAsync(TestToken));
 				Assert.Equal(version, consumer.Version);
+
+				// the repeated acquisition by the same owner is not observed by the consumer (e.g., its response is lost),
+				// so the known version is stale. The release reports the actual version
+				var reacquired = Assert.NotNull(await leases.TryAcquireAsync(leaseId, consumer.OwnerId, TestToken));
+				Assert.True(reacquired.LeaseInfo.Version > version);
 				Assert.True(await consumer.ReleaseAsync(TestToken));
+				Assert.Equal(reacquired.LeaseInfo.Version + 1L, consumer.Version);
 			}
 
 			acquired = Assert.NotNull(await leases.TryAcquireAsync(leaseId, owner1, TestToken));

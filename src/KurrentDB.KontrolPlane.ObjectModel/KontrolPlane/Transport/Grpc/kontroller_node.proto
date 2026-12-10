@@ -176,7 +176,8 @@ message ReleaseLeaseRequest
 
 message ReleaseLeaseResponse
 {
-  // false if the lease is not held by the owner, or the current node is not the leader
-  bool success = 1;
+  // The version of the released lease; or absent if the lease is not held by the owner,
+  // or the current node is not the leader
+  optional int64 version = 1;
   bytes kontrollerLeader = 2;
 }
