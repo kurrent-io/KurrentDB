@@ -77,10 +77,14 @@ partial class RaftKontroller : ILeaseManager {
 	async ValueTask<LeaseInfoWithMetadata?> ILeaseProvider.TryAcquireAsync(string leaseId, Guid ownerId, CancellationToken token) {
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
-			return await _leases.TryAcquireAsync(leaseId, ownerId, tokenSource.Token) is { } result
-			       && result.TryGetLeaseInfo(out var info)
-				? new(info, result.State.Metadata)
-				: null;
+			if (await _leases.TryAcquireAsync(leaseId, ownerId, tokenSource.Token) is not { } result
+			    || !result.TryGetLeaseInfo(out var info))
+				return null;
+
+			// The observed metadata can be stale, see RaftLeaseProvider.TryReadMetadataAsync. If the lease has been changed
+			// after the acquisition, the observed metadata is reported, because the acquisition is superseded anyway
+			var metadata = await _leases.TryReadMetadataAsync(leaseId, info.Version, tokenSource.Token) ?? result.State.Metadata;
+			return new(info, metadata);
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
 		} catch (OperationCanceledException e) when (e.CausedBy(tokenSource, _lifecycleToken)) {

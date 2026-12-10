@@ -136,62 +136,60 @@ file readonly struct DeleteLeaseStmt(DeleteLease command)
 
 [StructLayout(LayoutKind.Auto)]
 file readonly struct AcquireLeaseStmt(AcquireLease command)
-	: IPreparedStatement<(string LeaseId, long ExpectedVersion, long Version, UInt128 OwnerId, long CreatedAt, ReadOnlyMemory<byte> Metadata)>,
+	: IPreparedStatement<(string LeaseId, long ExpectedVersion, long Version, UInt128 OwnerId, long CreatedAt)>,
 		ISupplier<DuckDBAdvancedConnection, bool> {
+	// The metadata is changed by UpdateLeaseMetadataStmt only, so the acquisition cannot restore the stale metadata
 	public static ReadOnlySpan<byte> CommandText => """
 	                                                UPDATE lease
-	                                                SET version = $3, owner_id = $4, created_at = $5, metadata = $6
+	                                                SET version = $3, owner_id = $4, created_at = $5
 	                                                WHERE id = $1 AND version = $2;
 	                                                """u8;
 
 	public static StatementBindingResult Bind(
-		in (string LeaseId, long ExpectedVersion, long Version, UInt128 OwnerId, long CreatedAt, ReadOnlyMemory<byte> Metadata) args,
+		in (string LeaseId, long ExpectedVersion, long Version, UInt128 OwnerId, long CreatedAt) args,
 		PreparedStatement source) => new(source) {
 		args.LeaseId,
 		args.ExpectedVersion,
 		args.Version,
 		args.OwnerId,
 		args.CreatedAt,
-		{ args.Metadata.Span, BlobType.Raw },
 	};
 
 	bool ISupplier<DuckDBAdvancedConnection, bool>.Invoke(DuckDBAdvancedConnection connection)
-		=> connection.ExecuteNonQuery<(string, long, long, UInt128, long, ReadOnlyMemory<byte>), AcquireLeaseStmt>(new(
+		=> connection.ExecuteNonQuery<(string, long, long, UInt128, long), AcquireLeaseStmt>(new(
 			command.LeaseId,
 			command.ExpectedVersion,
 			command.Version,
 			command.OwnerId.ToUInt128(),
-			command.CreatedAtUnixMs,
-			command.Metadata.Memory)) > 0L;
+			command.CreatedAtUnixMs)) > 0L;
 }
 
 [StructLayout(LayoutKind.Auto)]
 file readonly struct ReleaseLeaseStmt(ReleaseLease command)
-	: IPreparedStatement<(string LeaseId, long ExpectedVersion, long Version, long CreatedAt, ReadOnlyMemory<byte> Metadata)>,
+	: IPreparedStatement<(string LeaseId, long ExpectedVersion, long Version, long CreatedAt)>,
 		ISupplier<DuckDBAdvancedConnection, bool> {
+	// The metadata is changed by UpdateLeaseMetadataStmt only, so the release cannot restore the stale metadata
 	public static ReadOnlySpan<byte> CommandText => """
 	                                                UPDATE lease
-	                                                SET version = $3, owner_id = 0, created_at = $4, metadata = $5
+	                                                SET version = $3, owner_id = 0, created_at = $4
 	                                                WHERE id = $1 AND version = $2;
 	                                                """u8;
 
 	public static StatementBindingResult Bind(
-		in (string LeaseId, long ExpectedVersion, long Version, long CreatedAt, ReadOnlyMemory<byte> Metadata) args,
+		in (string LeaseId, long ExpectedVersion, long Version, long CreatedAt) args,
 		PreparedStatement source) => new(source) {
 		args.LeaseId,
 		args.ExpectedVersion,
 		args.Version,
 		args.CreatedAt,
-		{ args.Metadata.Span, BlobType.Raw },
 	};
 
 	bool ISupplier<DuckDBAdvancedConnection, bool>.Invoke(DuckDBAdvancedConnection connection)
-		=> connection.ExecuteNonQuery<(string, long, long, long, ReadOnlyMemory<byte>), ReleaseLeaseStmt>(new(
+		=> connection.ExecuteNonQuery<(string, long, long, long), ReleaseLeaseStmt>(new(
 			command.LeaseId,
 			command.ExpectedVersion,
 			command.Version,
-			ReleasedLeaseTimestamp,
-			command.Metadata.Memory)) > 0L;
+			ReleasedLeaseTimestamp)) > 0L;
 }
 
 [StructLayout(LayoutKind.Auto)]

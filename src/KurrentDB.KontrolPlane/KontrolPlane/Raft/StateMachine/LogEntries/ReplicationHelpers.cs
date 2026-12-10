@@ -132,7 +132,6 @@ internal static class ReplicationHelpers {
 			long version,
 			Guid ownerId,
 			DateTimeOffset createdAt,
-			ReadOnlyMemory<byte> metadata,
 			CancellationToken token) {
 			var box = new StrongBox<bool>();
 			await raft.ReplicateAsync(
@@ -142,7 +141,6 @@ internal static class ReplicationHelpers {
 						Version = version,
 						OwnerId = ByteString.CopyFrom(ownerId.ToByteArray()),
 						CreatedAtUnixMs = createdAt.ToUnixTimeMilliseconds(),
-						Metadata = ByteString.CopyFrom(metadata.Span),
 					})
 					{ Term = raft.Term, Context = box }, token);
 			return box.Value;
@@ -151,7 +149,6 @@ internal static class ReplicationHelpers {
 		public async ValueTask<bool> ReleaseLeaseAsync(string leaseId,
 			long expectedVersion,
 			long version,
-			ReadOnlyMemory<byte> metadata,
 			CancellationToken token) {
 			var box = new StrongBox<bool>();
 			await raft.ReplicateAsync(
@@ -159,7 +156,6 @@ internal static class ReplicationHelpers {
 						LeaseId = leaseId,
 						ExpectedVersion = expectedVersion,
 						Version = version,
-						Metadata = ByteString.CopyFrom(metadata.Span),
 					})
 					{ Term = raft.Term, Context = box }, token);
 			return box.Value;

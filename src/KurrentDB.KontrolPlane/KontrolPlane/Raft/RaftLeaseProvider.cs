@@ -19,7 +19,8 @@ using StateMachine.Queries.Leases;
 /// <remarks>
 /// The state is read from the local copy of the state machine, while the transitions that change the version, the owner,
 /// or the metadata are replicated through the Raft log using compare-and-set semantics. Thus, the stale read can only
-/// cause the failed transition.
+/// cause the failed transition. The metadata is changed by <see cref="TryUpdateMetadataAsync"/> only. The acquisition
+/// and the release don't replicate the metadata, so they cannot restore the stale one observed before the concurrent update.
 /// <para>
 /// <see cref="LeaseState{TMetadata}.RenewalStamp"/> is kept in memory by the Raft leader, so the renewal by the same owner
 /// doesn't produce a log entry. The stamps are valid only within the leadership term they are created in.
@@ -29,7 +30,7 @@ using StateMachine.Queries.Leases;
 /// </para>
 /// <para>
 /// The in-memory renewal is reported to the owner only after the next heartbeat round confirms the leadership of the local node
-/// (see <see cref="IRaftCluster.ConfirmLeadershipAsync"/>). The confirmation guarantees that no other leader could have been
+/// (see <see cref="IRaftCluster.EnsureLeadershipAsync"/>). The confirmation guarantees that no other leader could have been
 /// elected before the renewal request was received, so the new leader starts waiting for the full TTL later than the owner
 /// starts measuring its TTL. The deposed leader that is not yet aware of the new leader cannot confirm the renewal.
 /// Many concurrent renewals share the same heartbeat round, so they produce no extra network traffic.
@@ -96,6 +97,16 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		=> await ObserveAsync(leaseId, token) // throws NotLeaderException if the local node is not the leader
 		   && await raft.UpdateLeaseMetadataAsync(leaseId, ownerId, version, metadata, token);
 
+	// Reads the actual metadata of the lease acquired at the specified version. The metadata observed by the acquisition
+	// can be stale, because the update by the previous owner can be applied between the observation and the acquisition.
+	// The acquisition entry is applied before the acquisition completes, and only the new owner can update the metadata
+	// at the new version, so the metadata read after the acquisition is the actual one at the moment of the acquisition.
+	// Returns null if the lease is changed since then (e.g., released or deleted).
+	internal async ValueTask<ReadOnlyMemory<byte>?> TryReadMetadataAsync(string leaseId, long version, CancellationToken token)
+		=> await ReadStateAsync(leaseId, token) is { } leaseState && leaseState.Version == version
+			? leaseState.Metadata
+			: null;
+
 	// Drops the tracking information of the deleted lease. If the operation that has observed the lease
 	// before the deletion adds the tracking information back, it's replaced on the next observation, because the re-created
 	// lease always has a greater version.
@@ -161,6 +172,9 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 
 		var expectedStamp = new RenewalStamp(expected.Version, expected.RenewalStamp, ticket.Term);
 
+		// The metadata is changed by TryUpdateMetadataAsync only, so the transitions don't replicate it
+		Debug.Assert(update.Metadata.Span.SequenceEqual(expected.Metadata.Span));
+
 		// Renewal by the same owner changes the stamp only, so it can be done in memory.
 		// Any other transition (acquisition, release) increments the version
 		return IsRenewal(in expected, in update)
@@ -173,7 +187,6 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 
 			Debug.Assert(update.OwnerId == expected.OwnerId);
 			Debug.Assert(update.CreatedAt != default); // not released
-			Debug.Assert(update.Metadata.Span.SequenceEqual(expected.Metadata.Span));
 			return true;
 		}
 	}
@@ -209,8 +222,8 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		var result = false;
 		try {
 			result = update.CreatedAt == default // released lease has default CreatedAt
-				? await raft.ReleaseLeaseAsync(leaseId, expected.Version, update.Version, update.Metadata, token)
-				: await raft.AcquireLeaseAsync(leaseId, expected.Version, update.Version, update.OwnerId, update.CreatedAt, update.Metadata, token);
+				? await raft.ReleaseLeaseAsync(leaseId, expected.Version, update.Version, token)
+				: await raft.AcquireLeaseAsync(leaseId, expected.Version, update.Version, update.OwnerId, update.CreatedAt, token);
 		} finally {
 			// The entry is applied by ReplicateAsync, so the stamp for the new version is visible after the state.
 			// If the transition is not completed successfully, the marker is removed, so the next observation gets
