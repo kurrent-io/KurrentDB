@@ -1,6 +1,7 @@
 // Copyright (c) Kurrent, Inc and/or licensed to Kurrent, Inc under one or more agreements.
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
+using System.Diagnostics.CodeAnalysis;
 using EventStore.Plugins.Authorization;
 using FluentValidation;
 using FluentValidation.Results;
@@ -37,11 +38,11 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	private readonly ILeaseProvider? _leases = manager?.KontrolPlane.LeaseProvider;
 
 	public override async Task<CreateLeaseResponse> Create(CreateLeaseRequest request, ServerCallContext context) {
-		var provider = await PrepareAsync(request, CreateLeaseValidator.Instance, CreateOperation, context);
+		await PrepareAsync(request, CreateLeaseValidator.Instance, CreateOperation, context);
 
 		bool created;
 		try {
-			created = await provider.TryAddAsync(request.Name, request.TimeToLive.ToTimeSpan(), request.Metadata.Memory, context.CancellationToken);
+			created = await _leases.TryAddAsync(request.Name, request.TimeToLive.ToTimeSpan(), request.Metadata.Memory, context.CancellationToken);
 		} catch (ArgumentException e) {
 			// The provider rejects the metadata that exceeds its size limit,
 			// or the time-to-live that is less than the minimum allowed value
@@ -54,17 +55,17 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	}
 
 	public override async Task<DeleteLeaseResponse> Delete(DeleteLeaseRequest request, ServerCallContext context) {
-		var provider = await PrepareAsync(request, DeleteLeaseValidator.Instance, DeleteOperation, context);
+		await PrepareAsync(request, DeleteLeaseValidator.Instance, DeleteOperation, context);
 
-		return await provider.RemoveAsync(request.Name, context.CancellationToken)
+		return await _leases.RemoveAsync(request.Name, context.CancellationToken)
 			? new()
 			: throw ApiErrors.LeaseNotFound(request.Name);
 	}
 
 	public override async Task<AcquireLeaseResponse> Acquire(AcquireLeaseRequest request, ServerCallContext context) {
-		var provider = await PrepareAsync(request, AcquireLeaseValidator.Instance, AcquireOperation, context);
+		await PrepareAsync(request, AcquireLeaseValidator.Instance, AcquireOperation, context);
 
-		return await provider.TryAcquireAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken) is { } result
+		return await _leases.TryAcquireAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken) is { } result
 			? new() {
 				Lease = ToLeaseInfo(result.LeaseInfo),
 				Metadata = UnsafeByteOperations.UnsafeWrap(result.Metadata),
@@ -73,19 +74,19 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	}
 
 	public override async Task<RenewLeaseResponse> Renew(RenewLeaseRequest request, ServerCallContext context) {
-		var provider = await PrepareAsync(request, RenewLeaseValidator.Instance, AcquireOperation, context);
+		await PrepareAsync(request, RenewLeaseValidator.Instance, AcquireOperation, context);
 
-		return await provider.TryRenewAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken) is { } info
+		return await _leases.TryRenewAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken) is { } info
 			? new() { Lease = ToLeaseInfo(info) }
 			: throw ApiErrors.LeaseNotHeld(request.Name, request.OwnerId);
 	}
 
 	public override async Task<UpdateLeaseMetadataResponse> UpdateMetadata(UpdateLeaseMetadataRequest request, ServerCallContext context) {
-		var provider = await PrepareAsync(request, UpdateLeaseMetadataValidator.Instance, AcquireOperation, context);
+		await PrepareAsync(request, UpdateLeaseMetadataValidator.Instance, AcquireOperation, context);
 
 		bool updated;
 		try {
-			updated = await provider.TryUpdateMetadataAsync(request.Name,
+			updated = await _leases.TryUpdateMetadataAsync(request.Name,
 				Guid.Parse(request.OwnerId),
 				request.FencingToken,
 				request.Metadata.Memory,
@@ -99,15 +100,16 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	}
 
 	public override async Task<ReleaseLeaseResponse> Release(ReleaseLeaseRequest request, ServerCallContext context) {
-		var provider = await PrepareAsync(request, ReleaseLeaseValidator.Instance, AcquireOperation, context);
+		await PrepareAsync(request, ReleaseLeaseValidator.Instance, AcquireOperation, context);
 
-		return await provider.TryReleaseAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken) is not null
+		return await _leases.TryReleaseAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken) is not null
 			? new()
 			: throw ApiErrors.LeaseNotHeld(request.Name, request.OwnerId);
 	}
 
 	// The support is checked first, so the client gets the same error regardless of the request
-	async ValueTask<ILeaseProvider> PrepareAsync<TRequest>(
+	[MemberNotNull(nameof(_leases))]
+	private async ValueTask PrepareAsync<TRequest>(
 		TRequest request,
 		IValidator<TRequest> validator,
 		Operation operation,
@@ -118,18 +120,14 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 			throw ApiErrors.LeasesNotSupported();
 
 		await authz.AuthorizeOperation(operation, context);
-
-		var validationResult = await validator.ValidateAsync(request, context.CancellationToken);
-		if (!validationResult.IsValid)
+		if (await validator.ValidateAsync(request, context.CancellationToken) is { IsValid: false } validationResult)
 			throw ApiErrors.InvalidRequest<TRequest>(validationResult);
-
-		return _leases;
 	}
 
-	static RpcException InvalidRequest<TRequest>(string propertyName, string message) where TRequest : IMessage
+	private static RpcException InvalidRequest<TRequest>(string propertyName, string message) where TRequest : IMessage
 		=> ApiErrors.InvalidRequest(typeof(TRequest), [new ValidationFailure(propertyName, message)]);
 
-	static LeaseInfo ToLeaseInfo(in LeaseInfoEntity info) => new() {
+	private static LeaseInfo ToLeaseInfo(in LeaseInfoEntity info) => new() {
 		FencingToken = info.Version,
 		RemainingTime = Duration.FromTimeSpan(info.RemainingTime),
 	};
