@@ -22,6 +22,7 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		ReadOnlyMemory<byte> metadata,
 		CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
+		ArgumentOutOfRangeException.ThrowIfGreaterThan(leaseId.Length, ILeaseProvider.MaxLeaseIdLength, nameof(leaseId));
 
 		try {
 			var response = await InvokeOnLeaderAsync(
@@ -74,6 +75,7 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		ReadOnlyMemory<byte> metadata,
 		CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
+		ArgumentOutOfRangeException.ThrowIfGreaterThan(leaseId.Length, ILeaseProvider.MaxLeaseIdLength, nameof(leaseId));
 
 		try {
 			var response = await InvokeOnLeaderAsync(
@@ -92,7 +94,8 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		}
 	}
 
-	// The metadata is the only part of the request which size is not limited, so it's the cause of the oversized message
+	// The lease identifier is checked against ILeaseProvider.MaxLeaseIdLength before sending, so the metadata
+	// is the only part of the request which size is not limited, and it's the cause of the oversized message
 	private static bool IsMessageTooLarge(ArgumentException e)
 		=> e.InnerException is RpcException { StatusCode: StatusCode.ResourceExhausted };
 

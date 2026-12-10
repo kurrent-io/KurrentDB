@@ -22,7 +22,7 @@ import "google/protobuf/duration.proto";
 // - LEASES_ERROR_LEASE_NOT_HELD: Renew, UpdateMetadata, or Release is called for the lease that is not held by the specified owner
 // - LEASES_ERROR_LEASES_NOT_SUPPORTED: the server doesn't support leases, e.g., the cluster doesn't use the Kontrol Plane
 // - SERVER_ERROR_ACCESS_DENIED: Create and Delete require the admin or operations role, other methods require an authenticated user
-// - SERVER_ERROR_BAD_REQUEST: the lease name is empty, the owner identifier is not a valid non-empty UUID,
+// - SERVER_ERROR_BAD_REQUEST: the lease name is empty or longer than 1024 characters, the owner identifier is not a valid non-empty UUID,
 //   the fencing token is negative, or the time-to-live is less than the minimum allowed value
 service LeasesService {
   // Creates a new lease.

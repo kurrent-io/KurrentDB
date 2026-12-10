@@ -113,6 +113,14 @@ public class LeasesServiceTests {
 			}, cancellationToken: ct).ResponseAsync);
 
 	[Test]
+	public async ValueTask create_fails_when_name_is_too_long(CancellationToken ct) =>
+		await AssertError(StatusCode.InvalidArgument,
+			() => LeasesClient.CreateAsync(new() {
+				Name = new string('a', 1025),
+				TimeToLive = TimeToLive,
+			}, cancellationToken: ct).ResponseAsync);
+
+	[Test]
 	public async ValueTask delete_fails_when_lease_not_found(CancellationToken ct) =>
 		await AssertError(StatusCode.NotFound,
 			() => LeasesClient.DeleteAsync(new() { Name = NewLeaseName() }, cancellationToken: ct).ResponseAsync);

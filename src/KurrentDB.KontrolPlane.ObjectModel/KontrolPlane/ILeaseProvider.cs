@@ -30,6 +30,14 @@ namespace KurrentDB.KontrolPlane;
 /// </remarks>
 public interface ILeaseProvider {
 	/// <summary>
+	/// The maximum length of the lease identifier, in characters.
+	/// </summary>
+	/// <remarks>
+	/// The identifier is small enough, so the size limit of the request can be exceeded by the metadata only.
+	/// </remarks>
+	public const int MaxLeaseIdLength = 1024;
+
+	/// <summary>
 	/// Creates a new lease.
 	/// </summary>
 	/// <remarks>
@@ -45,6 +53,9 @@ public interface ILeaseProvider {
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns><see langword="true"/> if the lease is created; <see langword="false"/> if the lease already exists.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">
+	/// The length of <paramref name="leaseId"/> is greater than <see cref="MaxLeaseIdLength"/>.
+	/// </exception>
 	/// <exception cref="ArgumentException">
 	/// <paramref name="timeToLive"/> is less than the minimum allowed value;
 	/// or <paramref name="metadata"/> exceeds the size limit of the implementation (<see cref="ArgumentException.ParamName"/>
@@ -125,6 +136,9 @@ public interface ILeaseProvider {
 	/// it's not held by <paramref name="ownerId"/> at <paramref name="version"/>, or it's expired.
 	/// </returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">
+	/// The length of <paramref name="leaseId"/> is greater than <see cref="MaxLeaseIdLength"/>.
+	/// </exception>
 	/// <exception cref="ArgumentException">
 	/// <paramref name="ownerId"/> is <see cref="Guid.Empty"/>;
 	/// or <paramref name="metadata"/> exceeds the size limit of the implementation (<see cref="ArgumentException.ParamName"/>

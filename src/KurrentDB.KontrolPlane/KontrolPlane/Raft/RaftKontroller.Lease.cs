@@ -29,6 +29,7 @@ partial class RaftKontroller : ILeaseManager {
 
 	async ValueTask<bool> ILeaseProvider.TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
+		ArgumentOutOfRangeException.ThrowIfGreaterThan(leaseId.Length, ILeaseProvider.MaxLeaseIdLength, nameof(leaseId));
 		Timeout.Validate(timeToLive);
 
 		if (timeToLive < _minLeaseTimeToLive)

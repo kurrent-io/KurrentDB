@@ -105,6 +105,21 @@ public class GrpcKontrolPlaneClientTests {
 	}
 
 	[Fact]
+	public async Task LeaseProvider_rejects_too_long_lease_id() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+		using var client = CreateClient(seed: node.Address, node);
+
+		var leaseId = new string('a', ILeaseProvider.MaxLeaseIdLength + 1);
+		var e = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+			() => client.LeaseProvider.TryAddAsync(leaseId, TimeSpan.FromSeconds(10), ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
+		Assert.Equal("leaseId", e.ParamName);
+
+		e = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+			() => client.LeaseProvider.TryUpdateMetadataAsync(leaseId, Guid.NewGuid(), 0L, ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
+		Assert.Equal("leaseId", e.ParamName);
+	}
+
+	[Fact]
 	public async Task TryAddLeaseAsync_does_not_retry_oversized_request() {
 		await using var nodeA = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
 		await using var nodeB = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2114));

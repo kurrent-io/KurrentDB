@@ -3,6 +3,7 @@
 
 using FluentValidation;
 using KurrentDB.Api.Infrastructure.FluentValidation;
+using KurrentDB.KontrolPlane;
 
 namespace KurrentDB.Api.Modules.Leases.Validators;
 
@@ -10,5 +11,6 @@ class LeaseNameValidator : ValidatorBase<LeaseNameValidator, string?> {
 	public LeaseNameValidator() =>
 		RuleFor(x => x)
 			.NotEmpty()
+			.MaximumLength(ILeaseProvider.MaxLeaseIdLength)
 			.WithName("Name");
 }
