@@ -51,11 +51,11 @@ public sealed partial class NodeShim {
 				settings["KurrentDB:Database:Db"] = _dataDirectory;
 				settings["KurrentDB:KontrolPlane:IsKontrolPlaneNode"] = true;
 				settings["KurrentDB:KontrolPlane:IsDataPlaneNode"] = true;
-				settings["KurrentDB:KontrolPlane:KontrollerPort"] = GetAvailablePort();
-
 				// The node calls its own Kontrol Plane and Data Plane gRPC services through the advertised node port,
 				// so the server must listen on the known port instead of a random one
-				settings["KurrentDB:Interface:NodePort"] = GetAvailablePort();
+				var (kontrollerPort, nodePort) = GetAvailablePorts();
+				settings["KurrentDB:KontrolPlane:KontrollerPort"] = kontrollerPort;
+				settings["KurrentDB:Interface:NodePort"] = nodePort;
 			}
 
 			_node = new(ConfigureServices, settings);
@@ -65,10 +65,18 @@ public sealed partial class NodeShim {
 		public IServiceProvider Services => _node.Services;
 		public Uri Uri => _node.Services.GetServerLocalAddress(https: !_options.Insecure);
 
-		static int GetAvailablePort() {
-			using var listener = new TcpListener(IPAddress.Loopback, 0);
-			listener.Start();
-			return ((IPEndPoint)listener.LocalEndpoint).Port;
+		// Both listeners are kept open until both ports are allocated, so the ports are distinct
+		static (int, int) GetAvailablePorts() {
+			var first = new TcpListener(IPAddress.Loopback, 0);
+			var second = new TcpListener(IPAddress.Loopback, 0);
+			try {
+				first.Start();
+				second.Start();
+				return (((IPEndPoint)first.LocalEndpoint).Port, ((IPEndPoint)second.LocalEndpoint).Port);
+			} finally {
+				first.Dispose();
+				second.Dispose();
+			}
 		}
 
 		// moved from ClusterVNodeTestContext
