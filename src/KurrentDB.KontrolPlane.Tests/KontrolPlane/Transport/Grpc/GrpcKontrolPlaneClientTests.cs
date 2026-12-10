@@ -89,6 +89,22 @@ public class GrpcKontrolPlaneClientTests {
 	}
 
 	[Fact]
+	public async Task LeaseProvider_throws_after_disposal() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+
+		node.Service.AcquireLeaseResponse = new() { Lease = new() { Version = 42L, RemainingTime = TimeSpan.FromSeconds(10).Ticks } };
+
+		var client = CreateClient(seed: node.Address, node);
+
+		// the channel to the node is cached by the first call, and released on disposal
+		Assert.NotNull(await client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken));
+		client.Dispose();
+
+		await Assert.ThrowsAsync<ObjectDisposedException>(
+			() => client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+	}
+
+	[Fact]
 	public async Task TryAddLeaseAsync_does_not_retry_oversized_request() {
 		await using var nodeA = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
 		await using var nodeB = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2114));
