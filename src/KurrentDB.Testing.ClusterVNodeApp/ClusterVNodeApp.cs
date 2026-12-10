@@ -195,7 +195,9 @@ public class ClusterVNodeApp : IAsyncDisposable {
 
 		return;
 
-		static ClusterVNodeOptions GetOptions(Dictionary<string, string?> settings, Dictionary<string, object?>? overrides = null) {
+		static ClusterVNodeOptions GetOptions(IReadOnlyDictionary<string, string?> defaults, Dictionary<string, object?>? overrides = null) {
+            // The defaults are shared by all the instances, so the overrides must be applied to the copy
+            var settings = new Dictionary<string, string?>(defaults);
             if (overrides is not null) {
                 foreach (var entry in overrides)
                     settings[entry.Key] = entry.Value?.ToString();
