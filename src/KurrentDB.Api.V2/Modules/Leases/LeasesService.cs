@@ -72,13 +72,20 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	public override async Task<RenewLeaseResponse> Renew(RenewLeaseRequest request, ServerCallContext context) {
 		var provider = await PrepareAsync(request, RenewLeaseValidator.Instance, AcquireOperation, context);
 
-		var ownerId = Guid.Parse(request.OwnerId);
-		var result = request.HasMetadata
-			? await provider.TryRenewAsync(request.Name, ownerId, request.Metadata.Memory, context.CancellationToken)
-			: await provider.TryRenewAsync(request.Name, ownerId, context.CancellationToken);
-
-		return result is { } info
+		return await provider.TryRenewAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken) is { } info
 			? new() { Lease = ToLeaseInfo(info) }
+			: throw ApiErrors.LeaseNotHeld(request.Name, request.OwnerId);
+	}
+
+	public override async Task<UpdateLeaseMetadataResponse> UpdateMetadata(UpdateLeaseMetadataRequest request, ServerCallContext context) {
+		var provider = await PrepareAsync(request, UpdateLeaseMetadataValidator.Instance, AcquireOperation, context);
+
+		return await provider.TryUpdateMetadataAsync(request.Name,
+			Guid.Parse(request.OwnerId),
+			request.FencingToken,
+			request.Metadata.Memory,
+			context.CancellationToken)
+			? new()
 			: throw ApiErrors.LeaseNotHeld(request.Name, request.OwnerId);
 	}
 
@@ -114,7 +121,7 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 		=> ApiErrors.InvalidRequest(typeof(TRequest), [new ValidationFailure(propertyName, message)]);
 
 	static LeaseInfo ToLeaseInfo(in LeaseInfoEntity info) => new() {
-		Version = info.Version,
+		FencingToken = info.Version,
 		RemainingTime = Duration.FromTimeSpan(info.RemainingTime),
 	};
 }

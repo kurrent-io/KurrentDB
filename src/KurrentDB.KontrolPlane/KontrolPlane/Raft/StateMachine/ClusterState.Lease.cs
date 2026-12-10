@@ -61,6 +61,20 @@ partial class ClusterState {
 
 		return result;
 	}
+
+	// Compare-and-set: returns false if the lease is not held by the owner at the expected version.
+	// Only the metadata is replaced, so the update doesn't change the version and doesn't renew the lease
+	public bool Update(UpdateLeaseMetadata command, in CommandInfo info) {
+		bool result;
+		if (command.OwnerId.ToUInt128() != UInt128.Zero) {
+			result = Update<UpdateLeaseMetadataStmt, bool>(new(command), info);
+		} else {
+			AdvanceStateMachine(info);
+			result = false;
+		}
+
+		return result;
+	}
 }
 
 [StructLayout(LayoutKind.Auto)]
@@ -177,5 +191,33 @@ file readonly struct ReleaseLeaseStmt(ReleaseLease command)
 			command.ExpectedVersion,
 			command.Version,
 			ReleasedLeaseTimestamp,
+			command.Metadata.Memory)) > 0L;
+}
+
+[StructLayout(LayoutKind.Auto)]
+file readonly struct UpdateLeaseMetadataStmt(UpdateLeaseMetadata command)
+	: IPreparedStatement<(string LeaseId, long Version, UInt128 OwnerId, ReadOnlyMemory<byte> Metadata)>,
+		ISupplier<DuckDBAdvancedConnection, bool> {
+	// The released lease has the empty owner, so it never matches
+	public static ReadOnlySpan<byte> CommandText => """
+	                                                UPDATE lease
+	                                                SET metadata = $4
+	                                                WHERE id = $1 AND version = $2 AND owner_id = $3;
+	                                                """u8;
+
+	public static StatementBindingResult Bind(
+		in (string LeaseId, long Version, UInt128 OwnerId, ReadOnlyMemory<byte> Metadata) args,
+		PreparedStatement source) => new(source) {
+		args.LeaseId,
+		args.Version,
+		args.OwnerId,
+		{ args.Metadata.Span, BlobType.Raw },
+	};
+
+	bool ISupplier<DuckDBAdvancedConnection, bool>.Invoke(DuckDBAdvancedConnection connection)
+		=> connection.ExecuteNonQuery<(string, long, UInt128, ReadOnlyMemory<byte>), UpdateLeaseMetadataStmt>(new(
+			command.LeaseId,
+			command.Version,
+			command.OwnerId.ToUInt128(),
 			command.Metadata.Memory)) > 0L;
 }

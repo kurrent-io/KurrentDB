@@ -31,11 +31,13 @@ partial class KPlaneDataPlaneIntegrationTest {
 			Assert.Equal(metadata, acquired.Metadata.ToArray());
 			Assert.Null(await leases.TryAcquireAsync(leaseId, owner2, TestToken));
 
-			// renewal without metadata keeps the version, renewal with metadata increments it
+			// neither renewal nor metadata update changes the version
 			var renewed = Assert.NotNull(await leases.TryRenewAsync(leaseId, owner1, TestToken));
 			Assert.Equal(acquired.LeaseInfo.Version, renewed.Version);
-			renewed = Assert.NotNull(await leases.TryRenewAsync(leaseId, owner1, new byte[] { 4, 5 }, TestToken));
-			Assert.True(renewed.Version > acquired.LeaseInfo.Version);
+			Assert.True(await leases.TryUpdateMetadataAsync(leaseId, owner1, renewed.Version, new byte[] { 4, 5 }, TestToken));
+			Assert.False(await leases.TryUpdateMetadataAsync(leaseId, owner2, renewed.Version, new byte[] { 6 }, TestToken));
+			renewed = Assert.NotNull(await leases.TryRenewAsync(leaseId, owner1, TestToken));
+			Assert.Equal(acquired.LeaseInfo.Version, renewed.Version);
 
 			// the released lease can be acquired immediately, metadata is preserved
 			Assert.False(await leases.TryReleaseAsync(leaseId, owner2, TestToken));
@@ -45,19 +47,16 @@ partial class KPlaneDataPlaneIntegrationTest {
 			Assert.Equal(new byte[] { 4, 5 }, acquired.Metadata.ToArray());
 			Assert.True(await leases.TryReleaseAsync(leaseId, owner2, TestToken));
 
-			// the metadata assigned to the consumer is written by the next renewal that increments the version
-			await using (var consumer = leases.GetLease(leaseId, isReadOnlyMetadata: false)) {
+			// the consumer updates the metadata within its ownership epoch
+			await using (var consumer = leases.GetLease(leaseId)) {
 				Assert.True(await consumer.TryAcquireAsync(TestToken));
+				Assert.Equal(new byte[] { 4, 5 }, consumer.Metadata.ToArray());
 				var version = consumer.Version;
-				Assert.True(await consumer.TryRenewAsync(TestToken));
+
+				Assert.True(await consumer.TryUpdateMetadataAsync(new byte[] { 6 }, TestToken));
+				Assert.Equal(new byte[] { 6 }, consumer.Metadata.ToArray());
 				Assert.Equal(version, consumer.Version);
 
-				consumer.Metadata = new byte[] { 6 };
-				Assert.True(await consumer.TryRenewAsync(TestToken));
-				Assert.True(consumer.Version > version);
-				version = consumer.Version;
-
-				// the metadata is written once
 				Assert.True(await consumer.TryRenewAsync(TestToken));
 				Assert.Equal(version, consumer.Version);
 				Assert.True(await consumer.ReleaseAsync(TestToken));

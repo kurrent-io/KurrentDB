@@ -4,7 +4,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using DotNext;
 using DotNext.Net.Cluster.Consensus.Raft;
 using DotNext.Threading.Leases;
 
@@ -60,30 +59,42 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		// to the caller (e.g., the lease that is not yet applied is reported as absent). Moreover, if the state is observed
 		// before the leadership is confirmed, and the transition is attempted after that, the renewal fails
 		// spuriously, because the stamp doesn't belong to the term.
-		if (raft.LeadershipTicket is not { Term: var term })
+		if (raft.LeadershipTicket is not { } ticket)
 			throw new NotLeaderException();
 
-		if (await ReadStateAsync(leaseId, token) is not { } current) {
+		if (await ReadStateAsync(leaseId, token) is { } current
+		    && TryGetRenewalStamp(leaseId, current.Version, ticket.Term, out var renewalStamp))
+			return current with { RenewalStamp = renewalStamp };
+
+		// The lease is absent, or it's observed for the first time within the current term. Make sure that the entries
+		// committed by the previous leaders are applied, so the state is not stale. Otherwise, the lease that is not yet
+		// applied is reported as absent. The weak barrier waits for the write barrier (the first entry of the term)
+		// to be applied, which implies that all the entries of the previous terms are applied. The entries of the current
+		// term are not reported to their callers until applied, so observing the state before them is linearizable.
+		// The barrier throws NotLeaderException if the leadership is lost.
+		await raft.ApplyReadBarrierAsync(ticket, ReadBarrierType.Weak, token);
+		if (await ReadStateAsync(leaseId, token) is not { } actual) {
 			// Deleted lease
 			_stamps.TryRemove(leaseId, out _);
 			return AbsentLease;
 		}
 
-		if (TryGetRenewalStamp(leaseId, current.Version, term, out var renewalStamp))
-			return current with { RenewalStamp = renewalStamp };
-
-		// The lease is observed for the first time within the current term. Make sure that the entries committed
-		// by the previous leaders are applied, so the state is not stale.
-		await raft.AuditTrail.WaitForApplyAsync(raft.AuditTrail.LastCommittedEntryIndex, token);
-		if (await ReadStateAsync(leaseId, token) is not { } actual) {
-			_stamps.TryRemove(leaseId, out _);
-			return AbsentLease;
-		}
-
-		current = actual;
-
-		return current with { RenewalStamp = GetOrCreateRenewalStamp(leaseId, current.Version, term) };
+		return actual with { RenewalStamp = GetOrCreateRenewalStamp(leaseId, actual.Version, ticket.Term) };
 	}
+
+	// Replaces the metadata of the lease held by the owner at the specified version. The update is replicated, but it doesn't
+	// change the version or the renewal stamp, so the expiration tracking is not affected and the lease is not renewed.
+	// The expiration is checked by the observation on the leader, while the owner and the version are checked
+	// by the state machine (compare-and-set). The lease can expire after the check, but before the update is applied.
+	// That's harmless: if another owner acquires the lease in the meantime, the version changes and the update fails;
+	// otherwise, the update is the same as the one made just before the expiration.
+	internal async ValueTask<bool> TryUpdateMetadataAsync(string leaseId,
+		Guid ownerId,
+		long version,
+		ReadOnlyMemory<byte> metadata,
+		CancellationToken token)
+		=> await ObserveAsync(leaseId, token) // throws NotLeaderException if the local node is not the leader
+		   && await raft.UpdateLeaseMetadataAsync(leaseId, ownerId, version, metadata, token);
 
 	// Drops the tracking information of the deleted lease. If the operation that has observed the lease
 	// before the deletion adds the tracking information back, it's replaced on the next observation, because the re-created
@@ -94,18 +105,8 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 	}
 
 	private bool TryGetRenewalStamp(string leaseId, long version, long term, out Guid stamp) {
-		if (_stamps.TryGetValue(leaseId, out var entry) && entry.Term == term) {
-			if (entry.Version == version) {
-				stamp = entry.Stamp;
-				return true;
-			}
-
-			if (entry.Version > version) {
-				// The state is stale, the transition attempt must fail
-				stamp = Guid.NewGuid();
-				return true;
-			}
-		}
+		if (_stamps.TryGetValue(leaseId, out var entry))
+			return entry.TryGetStamp(version, term, out stamp);
 
 		stamp = Guid.Empty;
 		return false;
@@ -113,14 +114,17 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 
 	private Guid GetOrCreateRenewalStamp(string leaseId, long version, long term) {
 		for (var newEntry = new RenewalStamp(version, Guid.NewGuid(), term);;) {
-			if (TryGetRenewalStamp(leaseId, version, term, out var stamp))
+			// The entry must be checked and replaced as a whole. Otherwise, the stamp created concurrently
+			// for the newer version or within the newer term can be replaced by the stale observation.
+			if (!_stamps.TryGetValue(leaseId, out var entry)) {
+				if (_stamps.TryAdd(leaseId, newEntry))
+					return newEntry.Stamp;
+			} else if (entry.TryGetStamp(version, term, out var stamp)) {
 				return stamp;
-
-			// The stamp is absent, or created for the older version or within another term
-			if (_stamps.TryGetValue(leaseId, out var entry)
-				    ? _stamps.TryUpdate(leaseId, newEntry, entry)
-				    : _stamps.TryAdd(leaseId, newEntry))
+			} else if (_stamps.TryUpdate(leaseId, newEntry, entry)) {
+				// The stamp is created for the older version or within the older term
 				return newEntry.Stamp;
+			}
 		}
 	}
 
@@ -158,7 +162,7 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		var expectedStamp = new RenewalStamp(expected.Version, expected.RenewalStamp, ticket.Term);
 
 		// Renewal by the same owner changes the stamp only, so it can be done in memory.
-		// Any other transition (acquisition, release, renewal with the metadata update) increments the version
+		// Any other transition (acquisition, release) increments the version
 		return IsRenewal(in expected, in update)
 			? RenewAsync(leaseId, expectedStamp, update.RenewalStamp, ticket, token)
 			: ReplicateAsync(leaseId, expectedStamp, update, token);
@@ -187,7 +191,7 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		// remains in memory. It's safe, because it belongs to the term of the deposed leader and is never observed
 		// by the new leader. If the confirmation is canceled, the owner doesn't rely on the renewal, but the lease is
 		// still held by the same owner, so the takeover is delayed only.
-		await raft.ConfirmLeadershipAsync(ticket, token);
+		await raft.EnsureLeadershipAsync(ticket, token);
 		return true;
 	}
 
@@ -195,24 +199,50 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		RenewalStamp expected,
 		LeaseState<ReadOnlyMemory<byte>> update,
 		CancellationToken token) {
-		// Invalidate the expected stamp before replication to prevent concurrent in-memory renewals.
-		// If the replication is not completed successfully, the next observation gets the pending stamp, which restarts
-		// the expiration tracking. That's safe, because it delays the takeover only.
-		var pending = expected with { Stamp = Guid.NewGuid() };
+		// Mark the stamp as pending before replication to prevent concurrent transitions. The observers never get
+		// the stamp of the pending entry (see RenewalStamp.TryGetStamp), and the pending entry never matches the expected
+		// stamp of the renewal, so the lease cannot be renewed in memory while its transition is in flight.
+		var pending = expected with { IsPending = true };
 		if (!_stamps.TryUpdate(leaseId, pending, expected))
 			return false;
 
-		var result = update.CreatedAt == default // released lease has default CreatedAt
-			? await raft.ReleaseLeaseAsync(leaseId, expected.Version, update.Version, update.Metadata, token)
-			: await raft.AcquireLeaseAsync(leaseId, expected.Version, update.Version, update.OwnerId, update.CreatedAt, update.Metadata, token);
-
-		// The entry is applied by ReplicateAsync, so the stamp for the new version is visible after the state
-		if (result)
-			_stamps.TryUpdate(leaseId, pending with { Version = update.Version, Stamp = update.RenewalStamp }, pending);
+		var result = false;
+		try {
+			result = update.CreatedAt == default // released lease has default CreatedAt
+				? await raft.ReleaseLeaseAsync(leaseId, expected.Version, update.Version, update.Metadata, token)
+				: await raft.AcquireLeaseAsync(leaseId, expected.Version, update.Version, update.OwnerId, update.CreatedAt, update.Metadata, token);
+		} finally {
+			// The entry is applied by ReplicateAsync, so the stamp for the new version is visible after the state.
+			// If the transition is not completed successfully, the marker is removed, so the next observation gets
+			// a new stamp, which restarts the expiration tracking. That's safe, because it delays the takeover only.
+			if (result)
+				_stamps.TryUpdate(leaseId, new(update.Version, update.RenewalStamp, expected.Term), pending);
+			else
+				_stamps.TryRemove(new(leaseId, pending));
+		}
 
 		return result;
 	}
 
 	[StructLayout(LayoutKind.Auto)]
-	private readonly record struct RenewalStamp(long Version, Guid Stamp, long Term);
+	private readonly record struct RenewalStamp(long Version, Guid Stamp, long Term) {
+		// The transition of the lease is in flight. The stamp is not valid until the transition ends
+		public bool IsPending { get; init; }
+
+		public bool TryGetStamp(long expectedVersion, long expectedTerm, out Guid stamp) {
+			var termComparison = Term.CompareTo(expectedTerm);
+			switch (termComparison is not 0 ? termComparison : (IsPending ? 1 : Version.CompareTo(expectedVersion))) {
+				case 0:
+					stamp = Stamp;
+					return true;
+				case > 0:
+					// The state is stale, or its transition is in flight. The transition attempt must fail
+					stamp = Guid.NewGuid();
+					return true;
+				default:
+					stamp = Guid.Empty;
+					return false;
+			}
+		}
+	}
 }

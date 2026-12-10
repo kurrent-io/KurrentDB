@@ -38,20 +38,35 @@ partial class RaftKontrollerTests {
 		Assert.Equal(acquired.LeaseInfo.Version, renewed.Version);
 		Assert.Equal(commitIndex, _kontroller.GetClusterInfo().LastCommittedEntryIndex);
 
-		// renewal with the new metadata is replicated and increments the version
+		// metadata update is replicated, but it doesn't change the version
 		byte[] newMetadata = [4, 5];
-		renewed = Assert.NotNull(await Leases.TryRenewAsync(leaseId, owner1, newMetadata, TestToken));
-		Assert.True(renewed.Version > acquired.LeaseInfo.Version);
+		var version = acquired.LeaseInfo.Version;
+		Assert.True(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, newMetadata, TestToken));
 		Assert.True(_kontroller.GetClusterInfo().LastCommittedEntryIndex > commitIndex);
+		renewed = Assert.NotNull(await Leases.TryRenewAsync(leaseId, owner1, TestToken));
+		Assert.Equal(version, renewed.Version);
+
+		// the repeated update succeeds, the update by another owner or with another version fails
+		Assert.True(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, newMetadata, TestToken));
+		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner2, version, metadata, TestToken));
+		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version - 1L, metadata, TestToken));
+		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version + 1L, metadata, TestToken));
 
 		Assert.True(await Leases.TryReleaseAsync(leaseId, owner1, TestToken));
 		Assert.False(await Leases.TryReleaseAsync(leaseId, owner1, TestToken));
 		Assert.Null(await Leases.TryRenewAsync(leaseId, owner1, TestToken));
+		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, metadata, TestToken));
 
 		// released lease can be acquired immediately, metadata is preserved
 		acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
-		Assert.True(acquired.LeaseInfo.Version > renewed.Version);
+		Assert.True(acquired.LeaseInfo.Version > version);
 		Assert.Equal(newMetadata, acquired.Metadata.ToArray());
+
+		// the update made within the previous ownership epoch of the same owner is rejected
+		Assert.True(await Leases.TryReleaseAsync(leaseId, owner2, TestToken));
+		var reacquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner2, acquired.LeaseInfo.Version, metadata, TestToken));
+		Assert.True(await Leases.TryUpdateMetadataAsync(leaseId, owner2, reacquired.LeaseInfo.Version, metadata, TestToken));
 
 		Assert.True(await Leases.RemoveAsync(leaseId, TestToken));
 		Assert.False(await Leases.RemoveAsync(leaseId, TestToken));
@@ -96,6 +111,27 @@ partial class RaftKontrollerTests {
 		Assert.Null(await Leases.TryRenewAsync(leaseId, owner1, TestToken));
 		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
 		Assert.Null(await Leases.TryRenewAsync(leaseId, owner1, TestToken));
+	}
+
+	[Fact]
+	public async Task MetadataUpdateDoesNotRenewLease() {
+		const string leaseId = "lease";
+		var ttl = TimeSpan.FromMilliseconds(500); // must not be less than the heartbeat period + ConnectTimeout (150ms by default)
+		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
+		byte[] metadata = [1];
+
+		Assert.True(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
+		var version = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken)).LeaseInfo.Version;
+
+		// the updates take longer than TTL in total, but none of them extends the lease
+		var deadline = DateTime.UtcNow + ttl * 2;
+		while (DateTime.UtcNow < deadline && await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, metadata, TestToken))
+			await Task.Delay(ttl / 5, TestToken);
+
+		// the expired lease cannot be updated, and it can be taken over
+		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, metadata, TestToken));
+		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		Assert.Equal(metadata, acquired.Metadata.ToArray());
 	}
 
 	[Fact]

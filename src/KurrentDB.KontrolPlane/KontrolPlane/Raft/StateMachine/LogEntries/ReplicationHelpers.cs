@@ -164,5 +164,22 @@ internal static class ReplicationHelpers {
 					{ Term = raft.Term, Context = box }, token);
 			return box.Value;
 		}
+
+		public async ValueTask<bool> UpdateLeaseMetadataAsync(string leaseId,
+			Guid ownerId,
+			long version,
+			ReadOnlyMemory<byte> metadata,
+			CancellationToken token) {
+			var box = new StrongBox<bool>();
+			await raft.ReplicateAsync(
+				new ProtobufLogEntry<UpdateLeaseMetadata>(new() {
+						LeaseId = leaseId,
+						OwnerId = ByteString.CopyFrom(ownerId.ToByteArray()),
+						Version = version,
+						Metadata = ByteString.CopyFrom(metadata.Span),
+					})
+					{ Term = raft.Term, Context = box }, token);
+			return box.Value;
+		}
 	}
 }

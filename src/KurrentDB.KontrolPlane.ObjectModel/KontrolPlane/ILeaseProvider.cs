@@ -13,8 +13,8 @@ namespace KurrentDB.KontrolPlane;
 /// so these operations can be repeated safely by the same owner if the response is lost. The repeated creation, deletion,
 /// or release can report <see langword="false"/> if the first attempt has succeeded.
 /// <para>
-/// <see cref="LeaseInfo.Version"/> is incremented by every acquisition, release, and renewal with the metadata update,
-/// so it can be used as a fencing token. The renewal without the metadata update doesn't change the version.
+/// <see cref="LeaseInfo.Version"/> is incremented by every acquisition and release, so it identifies the ownership epoch
+/// and can be used as a fencing token. The renewal and the metadata update don't change the version.
 /// </para>
 /// <para>
 /// <see cref="LeaseInfo.RemainingTime"/> is the time-to-live remaining at the moment the operation completes.
@@ -104,25 +104,28 @@ public interface ILeaseProvider {
 	ValueTask<LeaseInfo?> TryRenewAsync(string leaseId, Guid ownerId, CancellationToken token = default);
 
 	/// <summary>
-	/// Tries to renew the lease held by the specified owner and replace its metadata.
+	/// Tries to replace the metadata of the lease held by the specified owner.
 	/// </summary>
 	/// <remarks>
-	/// Unlike <see cref="TryRenewAsync(string, Guid, CancellationToken)"/>, the renewal increments the version of the lease,
-	/// even if the new metadata is the same as the current one. The owner must use the returned version as a new fencing token.
+	/// The update doesn't change the version of the lease and doesn't renew it. It succeeds only if the lease is held
+	/// by <paramref name="ownerId"/> at <paramref name="version"/>, so the update made within the previous ownership epoch
+	/// of the same owner is rejected. The update can be repeated safely by the same owner if the response is lost.
 	/// </remarks>
 	/// <param name="leaseId">The identifier of the lease.</param>
 	/// <param name="ownerId">The identifier of the owner.</param>
+	/// <param name="version">The version of the lease obtained on the acquisition.</param>
 	/// <param name="metadata">The new metadata associated with the lease.</param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns>
-	/// The renewed lease; or <see langword="null"/> if the lease doesn't exist, it's not held by <paramref name="ownerId"/>,
-	/// it's expired, or it has been changed concurrently. The expired lease must be acquired again.
+	/// <see langword="true"/> if the metadata is replaced; <see langword="false"/> if the lease doesn't exist,
+	/// it's not held by <paramref name="ownerId"/> at <paramref name="version"/>, or it's expired.
 	/// </returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
 	/// <exception cref="ArgumentException"><paramref name="ownerId"/> is <see cref="Guid.Empty"/>.</exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
-	ValueTask<LeaseInfo?> TryRenewAsync(string leaseId, Guid ownerId, ReadOnlyMemory<byte> metadata, CancellationToken token = default);
+	ValueTask<bool> TryUpdateMetadataAsync(string leaseId, Guid ownerId, long version, ReadOnlyMemory<byte> metadata,
+		CancellationToken token = default);
 
 	/// <summary>
 	/// Tries to release the lease held by the specified owner.

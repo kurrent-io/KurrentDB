@@ -16,8 +16,8 @@ namespace KurrentDB.KontrolPlane;
 public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 	private readonly ILeaseProvider _client;
 
-	// The metadata is accessed atomically, because the renewal can run concurrently with the setter, e.g., by ExecuteAsync
-	private Atomic<MetadataState> _metadata;
+	// The metadata is accessed atomically, because the acquisition and the update can run concurrently with the getter
+	private Atomic<ReadOnlyMemory<byte>> _metadata;
 
 	/// <summary>
 	/// Initializes a new consumer of the lease.
@@ -36,14 +36,6 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 	}
 
 	/// <summary>
-	/// Gets a value indicating that <see cref="Metadata"/> cannot be updated by this consumer.
-	/// </summary>
-	public bool IsMetadataReadOnly {
-		get;
-		init;
-	}
-
-	/// <summary>
 	/// Gets the identifier of the lease.
 	/// </summary>
 	public string LeaseId { get; }
@@ -54,23 +46,35 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 	public Guid OwnerId { get; }
 
 	/// <summary>
-	/// Gets or sets the metadata of the lease.
+	/// Gets the metadata of the lease.
 	/// </summary>
 	/// <remarks>
-	/// The getter returns the metadata obtained on the last successful acquisition, or the value assigned by the setter.
-	/// The assigned value is written by the next renewal, which increments <see cref="LeaseConsumer.Version"/>.
-	/// If the renewal fails, the value is written by the subsequent renewal. The value that is not yet written
-	/// is discarded by the acquisition, because the metadata may have been changed by another owner.
-	/// The setter doesn't copy the value. The caller must not modify the assigned memory in-place until it's written
-	/// by the successful renewal, i.e., until <see cref="LeaseConsumer.Version"/> is incremented. Otherwise,
-	/// the modification may be lost, or the partially modified value may be written.
+	/// The metadata is obtained on the last successful acquisition, or set by the last successful
+	/// <see cref="TryUpdateMetadataAsync"/>.
 	/// </remarks>
-	/// <exception cref="NotSupportedException">The setter is called, but <see cref="IsMetadataReadOnly"/> is <see langword="true"/>.</exception>
-	public ReadOnlyMemory<byte> Metadata {
-		get => _metadata.Value.Value;
-		set => _metadata.Write(IsMetadataReadOnly
-			? throw new NotSupportedException("The metadata is read-only")
-			: new(value, IsPending: true));
+	public ReadOnlyMemory<byte> Metadata => _metadata.Value;
+
+	/// <summary>
+	/// Tries to replace the metadata of the lease held by this consumer.
+	/// </summary>
+	/// <remarks>
+	/// The update is made within the current ownership epoch identified by <see cref="LeaseConsumer.Version"/>.
+	/// It doesn't change the version and doesn't renew the lease. The update can be repeated safely if it fails
+	/// because of the lost response.
+	/// </remarks>
+	/// <param name="metadata">The new metadata. The consumer keeps the reference to it, so it must not be modified in-place.</param>
+	/// <param name="token">The token that can be used to cancel the operation.</param>
+	/// <returns>
+	/// <see langword="true"/> if the metadata is replaced; <see langword="false"/> if the lease is not held by this consumer,
+	/// or it's expired.
+	/// </returns>
+	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
+	public async ValueTask<bool> TryUpdateMetadataAsync(ReadOnlyMemory<byte> metadata, CancellationToken token = default) {
+		if (!await _client.TryUpdateMetadataAsync(LeaseId, OwnerId, Version, metadata, token))
+			return false;
+
+		_metadata.Value = metadata;
+		return true;
 	}
 
 	/// <inheritdoc/>
@@ -78,25 +82,13 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 		if (await _client.TryAcquireAsync(LeaseId, OwnerId, token) is not { } result)
 			return null;
 
-		// The metadata that is not yet written is discarded
-		_metadata.Value = new(result.Metadata, IsPending: false);
-
+		_metadata.Value = result.Metadata;
 		return ToAcquisitionResult(result.LeaseInfo);
 	}
 
 	/// <inheritdoc/>
 	protected override async ValueTask<AcquisitionResult?> TryRenewCoreAsync(CancellationToken token) {
-		LeaseInfo? info;
-		_metadata.Read(out var state);
-		if (!state.IsPending) {
-			info = await _client.TryRenewAsync(LeaseId, OwnerId, token);
-		} else if ((info = await _client.TryRenewAsync(LeaseId, OwnerId, state.Value, token)).HasValue) {
-			// The metadata remains pending until it's written. If it's replaced by the setter with a different payload
-			// in the meantime, the new value is written by the next renewal. The payload is compared rather than
-			// the buffer, so the reassignment of the same payload doesn't cause the redundant write
-			_metadata.CompareAndSet(expected: state, update: state with { IsPending = false });
-		}
-
+		var info = await _client.TryRenewAsync(LeaseId, OwnerId, token).ConfigureAwait(false);
 		return info.HasValue
 			? ToAcquisitionResult(in Nullable.GetValueRefOrDefaultRef(in info))
 			: null;
@@ -118,17 +110,4 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 		Version = info.Version,
 		TimeToLive = info.RemainingTime,
 	};
-
-	// The equality compares the payload rather than the buffer
-	private readonly record struct MetadataState(ReadOnlyMemory<byte> Value, bool IsPending) {
-		public bool Equals(MetadataState other)
-			=> IsPending == other.IsPending && Value.Span.SequenceEqual(other.Value.Span);
-
-		public override int GetHashCode() {
-			var hash = new HashCode();
-			hash.Add(IsPending);
-			hash.AddBytes(Value.Span);
-			return hash.ToHashCode();
-		}
-	}
 }

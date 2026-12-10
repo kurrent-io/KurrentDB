@@ -37,4 +37,6 @@ partial class RemoveLeaseResponse : IRedirectableResponse;
 
 partial class RenewLeaseResponse : IRedirectableResponse;
 
+partial class UpdateLeaseMetadataResponse : IRedirectableResponse;
+
 partial class ReleaseLeaseResponse : IRedirectableResponse;

@@ -90,6 +90,12 @@ partial class ClusterStateMachine {
 					in commandInfo,
 					entry.Context as StrongBox<bool>);
 				break;
+			case LogEntries.UpdateLeaseMetadata.TypeId:
+				Apply(currentState,
+					await DeserializeAsync<LogEntries.UpdateLeaseMetadata>(entry, token),
+					in commandInfo,
+					entry.Context as StrongBox<bool>);
+				break;
 			default:
 				Debug.Fail($"Unexpected entry type {entry.CommandId}");
 				break;
@@ -206,6 +212,14 @@ partial class ClusterStateMachine {
 
 	private static void Apply(ClusterState currentState,
 		LogEntries.ReleaseLease command,
+		in CommandInfo commandInfo,
+		StrongBox<bool>? resultContainer) {
+		var result = currentState.Update(command, in commandInfo);
+		resultContainer?.Value = result;
+	}
+
+	private static void Apply(ClusterState currentState,
+		LogEntries.UpdateLeaseMetadata command,
 		in CommandInfo commandInfo,
 		StrongBox<bool>? resultContainer) {
 		var result = currentState.Update(command, in commandInfo);

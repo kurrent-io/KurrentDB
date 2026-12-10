@@ -58,6 +58,21 @@ class RenewLeaseValidator : RequestValidator<RenewLeaseRequest> {
 	}
 }
 
+class UpdateLeaseMetadataValidator : RequestValidator<UpdateLeaseMetadataRequest> {
+	public static readonly UpdateLeaseMetadataValidator Instance = new();
+
+	private UpdateLeaseMetadataValidator() {
+		RuleFor(x => x.Name)
+			.SetValidator(LeaseNameValidator.Instance);
+
+		RuleFor(x => x.OwnerId)
+			.SetValidator(OwnerIdValidator.Instance);
+
+		RuleFor(x => x.FencingToken)
+			.GreaterThanOrEqualTo(0L);
+	}
+}
+
 class ReleaseLeaseValidator : RequestValidator<ReleaseLeaseRequest> {
 	public static readonly ReleaseLeaseValidator Instance = new();
 

@@ -13,8 +13,8 @@ using StateMachine.Queries.Leases;
 
 // Implementation of the leases on top of the Raft-replicated state machine:
 // - All the methods must be called on the Raft leader; otherwise, they throw LeadershipRequiredException.
-// - Creation, deletion, acquisition, release, and renewal with the metadata update are written to the Raft log.
-// - Renewal without the metadata update is not written to the Raft log. It's kept in memory by the leader (see RaftLeaseProvider),
+// - Creation, deletion, acquisition, release, and metadata update are written to the Raft log.
+// - Renewal is not written to the Raft log. It's kept in memory by the leader (see RaftLeaseProvider),
 //   and completes when the next Raft heartbeat round confirms the leadership of the local node. Thus, its latency is up to
 //   the heartbeat period plus the duration of the round.
 // - The minimum TTL is the heartbeat period plus the duration of the round (approximated by ConnectTimeout), otherwise the lease
@@ -110,13 +110,18 @@ partial class RaftKontroller : ILeaseManager {
 		}
 	}
 
-	async ValueTask<LeaseInfo?> ILeaseProvider.TryRenewAsync(string leaseId, Guid ownerId, ReadOnlyMemory<byte> metadata, CancellationToken token) {
+	async ValueTask<bool> ILeaseProvider.TryUpdateMetadataAsync(string leaseId,
+		Guid ownerId,
+		long version,
+		ReadOnlyMemory<byte> metadata,
+		CancellationToken token) {
+		ArgumentNullException.ThrowIfNull(leaseId);
+		if (ownerId == Guid.Empty)
+			throw new ArgumentException("The owner identifier must not be empty", nameof(ownerId));
+
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
-			return await _leases.TryRenewAsync(leaseId, ownerId, reacquire: false, metadata, ReplaceMetadata, tokenSource.Token) is { } result
-			       && result.TryGetLeaseInfo(out var info)
-				? info
-				: null;
+			return await _leases.TryUpdateMetadataAsync(leaseId, ownerId, version, metadata, tokenSource.Token);
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
 		} catch (OperationCanceledException e) when (e.CausedBy(tokenSource, _lifecycleToken)) {
@@ -126,11 +131,6 @@ partial class RaftKontroller : ILeaseManager {
 		} finally {
 			await tokenSource.DisposeAsync();
 		}
-
-		static ValueTask<ReadOnlyMemory<byte>> ReplaceMetadata(ReadOnlyMemory<byte> newMetadata,
-			ReadOnlyMemory<byte> oldMetadata,
-			CancellationToken token)
-			=> ValueTask.FromResult(newMetadata);
 	}
 
 	async ValueTask<bool> ILeaseProvider.TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token) {

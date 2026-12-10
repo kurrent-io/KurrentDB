@@ -12,13 +12,9 @@ public static class LeaseProviderClientExtensions {
 		/// Gets a lease client.
 		/// </summary>
 		/// <param name="leaseId">The identifier of the lease.</param>
-		/// <param name="isReadOnlyMetadata">
-		/// <see langword="true"/> indicates that lease metadata is read-only and cannot be modified;
-		/// otherwise, <see langword="false"/>.
-		/// </param>
 		/// <param name="provider">The time provider.</param>
 		/// <returns>A lease consumer.</returns>
-		public KontrolPlaneLeaseConsumer GetLease(string leaseId, bool isReadOnlyMetadata = true, TimeProvider? provider = null)
-			=> new(client, leaseId, provider) { IsMetadataReadOnly = isReadOnlyMetadata };
+		public KontrolPlaneLeaseConsumer GetLease(string leaseId, TimeProvider? provider = null)
+			=> new(client, leaseId, provider);
 	}
 }

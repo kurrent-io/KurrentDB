@@ -41,6 +41,10 @@ public class LeasesServiceLegacyElectionsTests {
 		await AssertNotSupported(() => LeasesClient.RenewAsync(new() { Name = LeaseName, OwnerId = OwnerId }, cancellationToken: ct).ResponseAsync);
 
 	[Test]
+	public async ValueTask update_metadata_is_not_supported_with_legacy_elections(CancellationToken ct) =>
+		await AssertNotSupported(() => LeasesClient.UpdateMetadataAsync(new() { Name = LeaseName, OwnerId = OwnerId }, cancellationToken: ct).ResponseAsync);
+
+	[Test]
 	public async ValueTask release_is_not_supported_with_legacy_elections(CancellationToken ct) =>
 		await AssertNotSupported(() => LeasesClient.ReleaseAsync(new() { Name = LeaseName, OwnerId = OwnerId }, cancellationToken: ct).ResponseAsync);
 

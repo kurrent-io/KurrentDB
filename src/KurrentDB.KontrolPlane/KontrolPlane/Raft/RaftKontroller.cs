@@ -55,23 +55,29 @@ public partial class RaftKontroller : IAsyncDisposable {
 		_raftMembershipStorage = new PersistentConfigurationStorage(configStorageLocation);
 		var config = new RaftCluster.TcpConfiguration(options.ListenAddress) {
 			PublicEndPoint = options.PublicAddress,
-			ConfigurationStorage = _raftMembershipStorage,
-			ColdStart = _seed.Count is 0,
-			LowerElectionTimeout = options.LowerElectionTimeout,
-			UpperElectionTimeout = options.UpperElectionTimeout,
-			HeartbeatThreshold = 0.5D,
 			ConnectTimeout = TimeSpan.Min(TimeSpan.FromMilliseconds(options.LowerElectionTimeout),
 				options.HeartbeatTimeout) / 2,
 			SslOptions = options.Tls,
 			LoggerFactory = new SerilogLoggerFactory(_logger),
-			AggressiveLeaderStickiness = true,
-			Metadata = {
-				[ApiPortMetadataKey] = options.ApiPort.ToString(InvariantCulture)
-			}
 		};
 
 		_raft = new(config) {
-			AuditTrail = _wal
+			AuditTrail = _wal,
+			ConfigurationStorage = _raftMembershipStorage,
+			ColdStart = _seed.Count is 0,
+			ElectionTimeoutBoundaries = new() {
+				LowerValue = options.LowerElectionTimeout,
+				UpperValue = options.UpperElectionTimeout,
+			},
+			// The constructor initializes the request timeout from the default election timeout of the configuration,
+			// so it must be set explicitly to keep it equal to the lower election timeout
+			RequestTimeout = TimeSpan.FromMilliseconds(options.LowerElectionTimeout),
+			HeartbeatThreshold = 0.5D,
+			AggressiveLeaderStickiness = true,
+			SuppressGcDuringReplication = false,
+			Metadata = new Dictionary<string, string> {
+				[ApiPortMetadataKey] = options.ApiPort.ToString(InvariantCulture)
+			},
 		};
 
 		// The renewal is confirmed by IRaftCluster.ConfirmLeadershipAsync, which waits for the next heartbeat round
@@ -79,7 +85,8 @@ public partial class RaftKontroller : IAsyncDisposable {
 		// (approximated by ConnectTimeout). If the lease TTL is smaller, the caller cannot renew its lease.
 		// We can force the replication on every renewal, but it creates a bunch of I/O overhead
 		// and network traffic in case when multiple concurrent renewals are coming.
-		_minLeaseTimeToLive = TimeSpan.FromMilliseconds(config.LowerElectionTimeout * config.HeartbeatThreshold) + config.ConnectTimeout;
+		_minLeaseTimeToLive = TimeSpan.FromMilliseconds(_raft.ElectionTimeoutBoundaries.LowerValue * _raft.HeartbeatThreshold)
+		                      + config.ConnectTimeout;
 		_leases = new(_state, _raft);
 
 		// When Raft node is added or removed, we want to notify database nodes about new set of Kontrol Plane nodes

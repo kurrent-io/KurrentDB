@@ -50,6 +50,7 @@ enum LeasesError {
   // - The lease has been acquired by another owner after its expiration
   // - The lease has been released, or deleted
   // - The lease has been changed concurrently
+  // - The metadata update specifies the fencing token of the previous ownership epoch
   //
   // - The repeated release after the lost response
   //

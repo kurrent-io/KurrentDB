@@ -16,6 +16,7 @@ service Kontroller
   rpc RemoveLease(RemoveLeaseRequest) returns (RemoveLeaseResponse);
   rpc AcquireLease(AcquireLeaseRequest) returns (AcquireLeaseResponse);
   rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
+  rpc UpdateLeaseMetadata(UpdateLeaseMetadataRequest) returns (UpdateLeaseMetadataResponse);
   rpc ReleaseLease(ReleaseLeaseRequest) returns (ReleaseLeaseResponse);
 }
 
@@ -140,15 +141,30 @@ message RenewLeaseRequest
 {
   string leaseId = 1;
   bytes ownerId = 2;
-
-  // If present, the metadata of the lease is replaced, and the version of the lease is incremented
-  optional bytes metadata = 3;
 }
 
 message RenewLeaseResponse
 {
   // Absent if the lease is not renewed, or the current node is not the leader
   LeaseInfo lease = 1;
+  bytes kontrollerLeader = 2;
+}
+
+message UpdateLeaseMetadataRequest
+{
+  string leaseId = 1;
+  bytes ownerId = 2;
+
+  // The version of the lease held by the owner. The version is not changed by the update
+  int64 version = 3;
+  bytes metadata = 4;
+}
+
+message UpdateLeaseMetadataResponse
+{
+  // false if the lease is not held by the owner at the specified version, it's expired,
+  // or the current node is not the leader
+  bool success = 1;
   bytes kontrollerLeader = 2;
 }
 

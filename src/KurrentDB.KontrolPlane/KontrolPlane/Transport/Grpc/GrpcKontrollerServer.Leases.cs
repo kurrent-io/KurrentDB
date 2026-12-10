@@ -60,15 +60,29 @@ partial class GrpcKontrollerServer {
 	public override async Task<RenewLeaseResponse> RenewLease(RenewLeaseRequest request, ServerCallContext context) {
 		var response = new RenewLeaseResponse { KontrollerLeader = ByteString.Empty };
 		try {
-			var ownerId = request.OwnerId.ToGuid();
-			var result = request.HasMetadata
-				? await Leases.TryRenewAsync(request.LeaseId, ownerId, request.Metadata.Memory, context.CancellationToken)
-				: await Leases.TryRenewAsync(request.LeaseId, ownerId, context.CancellationToken);
-
-			if (result is { } info)
+			if (await Leases.TryRenewAsync(request.LeaseId, request.OwnerId.ToGuid(), context.CancellationToken) is { } info)
 				response.Lease = new(info);
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader
+			response.KontrollerLeader = await GetLeaderAsync(context);
+		} catch (ArgumentException e) {
+			throw InvalidArgument(e);
+		}
+
+		return response;
+	}
+
+	public override async Task<UpdateLeaseMetadataResponse> UpdateLeaseMetadata(UpdateLeaseMetadataRequest request, ServerCallContext context) {
+		var response = new UpdateLeaseMetadataResponse { KontrollerLeader = ByteString.Empty };
+		try {
+			response.Success = await Leases.TryUpdateMetadataAsync(request.LeaseId,
+				request.OwnerId.ToGuid(),
+				request.Version,
+				request.Metadata.Memory,
+				context.CancellationToken);
+		} catch (LeadershipRequiredException) {
+			// the current node is not a leader
+			response.Success = false;
 			response.KontrollerLeader = await GetLeaderAsync(context);
 		} catch (ArgumentException e) {
 			throw InvalidArgument(e);

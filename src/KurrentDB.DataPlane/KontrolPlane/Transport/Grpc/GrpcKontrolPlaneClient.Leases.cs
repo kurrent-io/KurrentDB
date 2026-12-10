@@ -52,21 +52,35 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		return response.ToEntity();
 	}
 
-	ValueTask<KontrolPlane.LeaseInfo?> ILeaseProvider.TryRenewAsync(string leaseId, Guid ownerId, CancellationToken token)
-		=> RenewAsync(new() { LeaseId = leaseId, OwnerId = ownerId.ToByteString() }, token);
-
-	ValueTask<KontrolPlane.LeaseInfo?> ILeaseProvider.TryRenewAsync(string leaseId, Guid ownerId, ReadOnlyMemory<byte> metadata, CancellationToken token)
-		=> RenewAsync(new() { LeaseId = leaseId, OwnerId = ownerId.ToByteString(), Metadata = ByteString.CopyFrom(metadata.Span) }, token);
-
-	private async ValueTask<KontrolPlane.LeaseInfo?> RenewAsync(RenewLeaseRequest request, CancellationToken token) {
-		ArgumentNullException.ThrowIfNull(request.LeaseId);
+	async ValueTask<KontrolPlane.LeaseInfo?> ILeaseProvider.TryRenewAsync(string leaseId, Guid ownerId, CancellationToken token) {
+		ArgumentNullException.ThrowIfNull(leaseId);
 
 		var response = await InvokeOnLeaderAsync(
-			request,
+			new RenewLeaseRequest { LeaseId = leaseId, OwnerId = ownerId.ToByteString() },
 			static (client, request, token) => client.RenewLeaseAsync(request, cancellationToken: token),
 			token);
 
 		return response.Lease?.ToEntity();
+	}
+
+	async ValueTask<bool> ILeaseProvider.TryUpdateMetadataAsync(string leaseId,
+		Guid ownerId,
+		long version,
+		ReadOnlyMemory<byte> metadata,
+		CancellationToken token) {
+		ArgumentNullException.ThrowIfNull(leaseId);
+
+		var response = await InvokeOnLeaderAsync(
+			new UpdateLeaseMetadataRequest {
+				LeaseId = leaseId,
+				OwnerId = ownerId.ToByteString(),
+				Version = version,
+				Metadata = ByteString.CopyFrom(metadata.Span),
+			},
+			static (client, request, token) => client.UpdateLeaseMetadataAsync(request, cancellationToken: token),
+			token);
+
+		return response.Success;
 	}
 
 	async ValueTask<bool> ILeaseProvider.TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token) {

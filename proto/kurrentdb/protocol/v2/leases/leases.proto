@@ -19,17 +19,17 @@ import "google/protobuf/duration.proto";
 // - LEASES_ERROR_LEASE_ALREADY_EXISTS: Create is called for the existing lease
 // - LEASES_ERROR_LEASE_NOT_FOUND: Delete is called for the lease that doesn't exist
 // - LEASES_ERROR_LEASE_UNAVAILABLE: Acquire is called for the lease that cannot be acquired by the specified owner
-// - LEASES_ERROR_LEASE_NOT_HELD: Renew or Release is called for the lease that is not held by the specified owner
+// - LEASES_ERROR_LEASE_NOT_HELD: Renew, UpdateMetadata, or Release is called for the lease that is not held by the specified owner
 // - LEASES_ERROR_LEASES_NOT_SUPPORTED: the server doesn't support leases, e.g., the cluster doesn't use the Kontrol Plane
 // - SERVER_ERROR_ACCESS_DENIED: Create and Delete require the admin or operations role, other methods require an authenticated user
 // - SERVER_ERROR_BAD_REQUEST: the lease name is empty, the owner identifier is not a valid non-empty UUID,
-//   or the time-to-live is less than the minimum allowed value
+//   the fencing token is negative, or the time-to-live is less than the minimum allowed value
 service LeasesService {
   // Creates a new lease.
   //
   // The created lease is released, so it can be acquired immediately.
-  // The lease can be re-created after deletion. The version of the re-created lease, which is used as a fencing token,
-  // is always greater than the version of the deleted one.
+  // The lease can be re-created after deletion. The fencing token of the re-created lease is always greater
+  // than the fencing token of the deleted one.
   //
   // If the response is lost, the repeated request can fail with LEASES_ERROR_LEASE_ALREADY_EXISTS
   // even though the first attempt has succeeded.
@@ -46,34 +46,44 @@ service LeasesService {
   // Acquires the lease for the specified owner.
   //
   // The lease can be acquired if it's released, expired, or already held by the same owner.
-  // Every successful acquisition increments the version of the lease, even if the lease is already held by the same owner.
-  // The owner must use the returned version as a fencing token.
+  // Every successful acquisition increments the fencing token of the lease, even if the lease is already held by the same owner.
+  // The owner must pass the returned fencing token to the resources protected by the lease, so they can reject
+  // the requests of the previous owners.
   //
-  // The request doesn't require the actual version of the lease, so it can be repeated safely by the same owner
+  // The request doesn't require the actual fencing token of the lease, so it can be repeated safely by the same owner
   // if the response is lost.
   //
   // Fails with LEASES_ERROR_LEASE_UNAVAILABLE if the lease doesn't exist, it's held by another owner,
   // or it has been changed concurrently. The client can retry the acquisition later.
   rpc Acquire(AcquireLeaseRequest) returns (AcquireLeaseResponse);
 
-  // Renews the lease held by the specified owner, and optionally replaces its metadata.
+  // Renews the lease held by the specified owner.
   //
-  // The renewal without the metadata doesn't change the version of the lease. The renewal with the metadata
-  // increments the version, even if the new metadata is the same as the current one. In this case, the owner
-  // must use the returned version as a new fencing token.
+  // The renewal doesn't change the fencing token of the lease.
   //
-  // The request doesn't require the actual version of the lease, so it can be repeated safely by the same owner
+  // The request doesn't require the actual fencing token of the lease, so it can be repeated safely by the same owner
   // if the response is lost.
   //
   // Fails with LEASES_ERROR_LEASE_NOT_HELD if the lease doesn't exist, it's not held by the specified owner,
   // it's expired, or it has been changed concurrently. The expired lease must be acquired again.
   rpc Renew(RenewLeaseRequest) returns (RenewLeaseResponse);
 
+  // Replaces the metadata of the lease held by the specified owner with the specified fencing token.
+  //
+  // The update doesn't change the fencing token of the lease and doesn't renew it, so the owner must keep renewing the lease.
+  // The fencing token is the one returned by the acquisition. It identifies the ownership epoch, so the update made
+  // within the previous epoch of the same owner is rejected. The request can be repeated safely by the same owner
+  // if the response is lost.
+  //
+  // Fails with LEASES_ERROR_LEASE_NOT_HELD if the lease doesn't exist, it's not held by the specified owner
+  // with the specified fencing token, or it's expired.
+  rpc UpdateMetadata(UpdateLeaseMetadataRequest) returns (UpdateLeaseMetadataResponse);
+
   // Releases the lease held by the specified owner.
   //
   // The released lease can be acquired by another owner immediately, without waiting for its time-to-live.
   // The expired lease can be released by its last owner if it's not yet acquired by another owner.
-  // The release increments the version of the lease and preserves its metadata.
+  // The release increments the fencing token of the lease and preserves its metadata.
   //
   // Fails with LEASES_ERROR_LEASE_NOT_HELD if the lease doesn't exist, it's not held by the specified owner,
   // or it has been changed concurrently. If the response is lost, the repeated request fails with
@@ -83,8 +93,10 @@ service LeasesService {
 
 // The state of the lease held by the owner.
 message LeaseInfo {
-  // The version of the lease that can be used as a fencing token.
-  int64 version = 1;
+  // The fencing token of the lease. It's incremented by the acquisition and the release only, so it identifies
+  // the ownership epoch. The fencing token never decreases, even if the lease is deleted and re-created,
+  // but its values are not consecutive. The fencing tokens are comparable within the same lease only.
+  int64 fencing_token = 1;
 
   // The time-to-live remaining at the moment the operation completes. The owner must measure it from the moment
   // it has sent the request, so the owner's view of the expiration is never later than the view of the server.
@@ -137,15 +149,28 @@ message RenewLeaseRequest {
 
   // The identifier of the owner (must be a valid UUID/GUID).
   string owner_id = 2;
-
-  // If present, the metadata of the lease is replaced, and the version of the lease is incremented.
-  // Empty metadata is not the same as absent metadata: it clears the current metadata.
-  bytes metadata = 3;
 }
 
 message RenewLeaseResponse {
   // The renewed lease.
   LeaseInfo lease = 1;
+}
+
+message UpdateLeaseMetadataRequest {
+  // The name of the lease.
+  string name = 1;
+
+  // The identifier of the owner (must be a valid UUID/GUID).
+  string owner_id = 2;
+
+  // The fencing token of the lease returned by the acquisition.
+  int64 fencing_token = 3;
+
+  // The new metadata associated with the lease. Empty metadata clears the current one.
+  bytes metadata = 4;
+}
+
+message UpdateLeaseMetadataResponse {
 }
 
 message ReleaseLeaseRequest {
