@@ -97,8 +97,13 @@ public class GrpcKontrolPlaneClientTests {
 
 		// the metadata exceeds the default gRPC receive limit (4 MiB) of the node
 		var metadata = new byte[5 * 1024 * 1024];
-		await Assert.ThrowsAsync<ArgumentException>(
+		var e = await Assert.ThrowsAsync<ArgumentException>(
 			() => client.LeaseProvider.TryAddAsync("lease", TimeSpan.FromSeconds(10), metadata, TestToken).AsTask());
+		Assert.Equal("metadata", e.ParamName);
+
+		e = await Assert.ThrowsAsync<ArgumentException>(
+			() => client.LeaseProvider.TryUpdateMetadataAsync("lease", Guid.NewGuid(), 0L, metadata, TestToken).AsTask());
+		Assert.Equal("metadata", e.ParamName);
 	}
 
 	private static CancellationToken TestToken => TestContext.Current.CancellationToken;

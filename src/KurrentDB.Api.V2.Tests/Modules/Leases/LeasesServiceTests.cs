@@ -3,6 +3,7 @@
 
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
+using Google.Rpc;
 using Grpc.Core;
 using KurrentDB.Protocol.V2.Leases;
 
@@ -162,6 +163,25 @@ public class LeasesServiceTests {
 				OwnerId = NewOwnerId(),
 				FencingToken = -1L,
 			}, cancellationToken: ct).ResponseAsync);
+
+	[Test]
+	public async ValueTask create_fails_when_metadata_is_too_large(CancellationToken ct) {
+		// Both the public API and the Kontrol Plane use the default gRPC receive limit (4 MiB). The internal request
+		// encodes the time-to-live as ticks, so it's larger than the public request that fits the limit exactly
+		const int maxMessageSize = 4 * 1024 * 1024;
+		var request = new CreateLeaseRequest { Name = NewLeaseName(), TimeToLive = TimeToLive };
+		request.Metadata = ByteString.CopyFrom(new byte[maxMessageSize - request.CalculateSize() - 8]);
+		request.Metadata = ByteString.CopyFrom(new byte[request.Metadata.Length + maxMessageSize - request.CalculateSize()]);
+		await Assert.That(request.CalculateSize()).IsEqualTo(maxMessageSize);
+
+		var ex = await Assert.That(() => LeasesClient.CreateAsync(request, cancellationToken: ct).ResponseAsync).Throws<RpcException>();
+		await Assert.That(ex!.Status.StatusCode).IsEqualTo(StatusCode.InvalidArgument);
+
+		// the metadata is reported as the cause, not the valid time-to-live
+		var violations = ex.GetRpcStatus()?.GetDetail<BadRequest>()?.FieldViolations;
+		await Assert.That(violations).IsNotNull();
+		await Assert.That(violations!.Select(static v => v.Field.ToLowerInvariant())).IsEquivalentTo(["metadata"]);
+	}
 
 	static string NewLeaseName() => $"lease-{Guid.NewGuid():N}";
 

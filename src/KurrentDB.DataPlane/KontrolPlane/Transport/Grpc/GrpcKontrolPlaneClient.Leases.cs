@@ -2,6 +2,7 @@
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
 using Google.Protobuf;
+using Grpc.Core;
 
 namespace KurrentDB.KontrolPlane.Transport.Grpc;
 
@@ -9,7 +10,7 @@ namespace KurrentDB.KontrolPlane.Transport.Grpc;
 // - All the methods automatically discover the Kontrol Plane leader and retry the request on it, so they never throw
 //   network-related exceptions. As a consequence, the request can be executed more than once if the response is lost.
 // - InvalidArgument and ResourceExhausted (the message exceeds the size limit) statuses are not retried,
-//   they're reported as ArgumentException.
+//   they're reported as ArgumentException. The oversized message is reported as the invalid metadata.
 // - The remaining time of the lease must be measured from the moment the method was called, because the request
 //   can be retried several times.
 partial class GrpcKontrolPlaneClient : ILeaseProvider {
@@ -22,12 +23,16 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 
-		var response = await InvokeOnLeaderAsync(
-			new AddLeaseRequest { LeaseId = leaseId, TimeToLive = timeToLive.Ticks, Metadata = UnsafeByteOperations.UnsafeWrap(metadata) },
-			static (client, request, token) => client.AddLeaseAsync(request, cancellationToken: token),
-			token);
+		try {
+			var response = await InvokeOnLeaderAsync(
+				new AddLeaseRequest { LeaseId = leaseId, TimeToLive = timeToLive.Ticks, Metadata = UnsafeByteOperations.UnsafeWrap(metadata) },
+				static (client, request, token) => client.AddLeaseAsync(request, cancellationToken: token),
+				token);
 
-		return response.Success;
+			return response.Success;
+		} catch (ArgumentException e) when (IsMessageTooLarge(e)) {
+			throw MetadataTooLarge(e);
+		}
 	}
 
 	async ValueTask<bool> ILeaseProvider.RemoveAsync(string leaseId, CancellationToken token) {
@@ -70,18 +75,29 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 
-		var response = await InvokeOnLeaderAsync(
-			new UpdateLeaseMetadataRequest {
-				LeaseId = leaseId,
-				OwnerId = ownerId.ToByteString(),
-				Version = version,
-				Metadata = ByteString.CopyFrom(metadata.Span),
-			},
-			static (client, request, token) => client.UpdateLeaseMetadataAsync(request, cancellationToken: token),
-			token);
+		try {
+			var response = await InvokeOnLeaderAsync(
+				new UpdateLeaseMetadataRequest {
+					LeaseId = leaseId,
+					OwnerId = ownerId.ToByteString(),
+					Version = version,
+					Metadata = ByteString.CopyFrom(metadata.Span),
+				},
+				static (client, request, token) => client.UpdateLeaseMetadataAsync(request, cancellationToken: token),
+				token);
 
-		return response.Success;
+			return response.Success;
+		} catch (ArgumentException e) when (IsMessageTooLarge(e)) {
+			throw MetadataTooLarge(e);
+		}
 	}
+
+	// The metadata is the only part of the request which size is not limited, so it's the cause of the oversized message
+	private static bool IsMessageTooLarge(ArgumentException e)
+		=> e.InnerException is RpcException { StatusCode: StatusCode.ResourceExhausted };
+
+	private static ArgumentException MetadataTooLarge(ArgumentException e)
+		=> new(e.Message, "metadata", e.InnerException);
 
 	async ValueTask<bool> ILeaseProvider.TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);

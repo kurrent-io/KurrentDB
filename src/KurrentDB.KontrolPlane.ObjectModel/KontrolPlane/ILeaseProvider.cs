@@ -45,7 +45,11 @@ public interface ILeaseProvider {
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns><see langword="true"/> if the lease is created; <see langword="false"/> if the lease already exists.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
-	/// <exception cref="ArgumentException"><paramref name="timeToLive"/> is less than the minimum allowed value.</exception>
+	/// <exception cref="ArgumentException">
+	/// <paramref name="timeToLive"/> is less than the minimum allowed value;
+	/// or <paramref name="metadata"/> exceeds the size limit of the implementation (<see cref="ArgumentException.ParamName"/>
+	/// is <c>metadata</c>).
+	/// </exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
 	ValueTask<bool> TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token = default);
@@ -121,7 +125,11 @@ public interface ILeaseProvider {
 	/// it's not held by <paramref name="ownerId"/> at <paramref name="version"/>, or it's expired.
 	/// </returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
-	/// <exception cref="ArgumentException"><paramref name="ownerId"/> is <see cref="Guid.Empty"/>.</exception>
+	/// <exception cref="ArgumentException">
+	/// <paramref name="ownerId"/> is <see cref="Guid.Empty"/>;
+	/// or <paramref name="metadata"/> exceeds the size limit of the implementation (<see cref="ArgumentException.ParamName"/>
+	/// is <c>metadata</c>).
+	/// </exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
 	ValueTask<bool> TryUpdateMetadataAsync(string leaseId, Guid ownerId, long version, ReadOnlyMemory<byte> metadata,

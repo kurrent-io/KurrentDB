@@ -43,8 +43,11 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 		try {
 			created = await provider.TryAddAsync(request.Name, request.TimeToLive.ToTimeSpan(), request.Metadata.Memory, context.CancellationToken);
 		} catch (ArgumentException e) {
-			// The provider rejects the time-to-live that is less than the minimum allowed value
-			throw InvalidRequest<CreateLeaseRequest>(nameof(request.TimeToLive), e.Message);
+			// The provider rejects the metadata that exceeds its size limit,
+			// or the time-to-live that is less than the minimum allowed value
+			throw InvalidRequest<CreateLeaseRequest>(
+				e.ParamName is "metadata" ? nameof(request.Metadata) : nameof(request.TimeToLive),
+				e.Message);
 		}
 
 		return created ? new() : throw ApiErrors.LeaseAlreadyExists(request.Name);
@@ -80,13 +83,19 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	public override async Task<UpdateLeaseMetadataResponse> UpdateMetadata(UpdateLeaseMetadataRequest request, ServerCallContext context) {
 		var provider = await PrepareAsync(request, UpdateLeaseMetadataValidator.Instance, AcquireOperation, context);
 
-		return await provider.TryUpdateMetadataAsync(request.Name,
-			Guid.Parse(request.OwnerId),
-			request.FencingToken,
-			request.Metadata.Memory,
-			context.CancellationToken)
-			? new()
-			: throw ApiErrors.LeaseNotHeld(request.Name, request.OwnerId);
+		bool updated;
+		try {
+			updated = await provider.TryUpdateMetadataAsync(request.Name,
+				Guid.Parse(request.OwnerId),
+				request.FencingToken,
+				request.Metadata.Memory,
+				context.CancellationToken);
+		} catch (ArgumentException e) when (e.ParamName is "metadata") {
+			// The provider rejects the metadata that exceeds its size limit
+			throw InvalidRequest<UpdateLeaseMetadataRequest>(nameof(request.Metadata), e.Message);
+		}
+
+		return updated ? new() : throw ApiErrors.LeaseNotHeld(request.Name, request.OwnerId);
 	}
 
 	public override async Task<ReleaseLeaseResponse> Release(ReleaseLeaseRequest request, ServerCallContext context) {
