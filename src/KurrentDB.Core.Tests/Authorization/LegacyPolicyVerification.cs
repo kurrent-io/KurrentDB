@@ -411,6 +411,9 @@ public class LegacyPolicyVerification {
 			yield return CreateOperation(Operations.Projections.ReadConfiguration);
 			yield return CreateOperation(Operations.Projections.Delete);
 			yield return CreateOperation(Operations.Projections.Restart);
+
+			yield return CreateOperation(Operations.Leases.Create);
+			yield return CreateOperation(Operations.Leases.Delete);
 		}
 
 		IEnumerable<(Operation, string, StorageMessage.EffectiveAcl)> UserOperations() {
@@ -434,6 +437,7 @@ public class LegacyPolicyVerification {
 		IEnumerable<(Operation, string, StorageMessage.EffectiveAcl)> AuthenticatedOperations() {
 			yield return CreateOperation(Operations.Subscriptions.Statistics);
 			yield return CreateOperation(Operations.Projections.List);
+			yield return CreateOperation(Operations.Leases.Acquire);
 		}
 
 		IEnumerable<(Operation, string, StorageMessage.EffectiveAcl)> AnonymousOperations() {

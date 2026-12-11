@@ -69,3 +69,45 @@ message ResignLeader
   string databaseId = 1;
   optional uint64 epoch = 2;
 }
+
+// Creates a released lease if it doesn't exist. The initial version is taken from the global lease sequence
+message CreateLease
+{
+  string leaseId = 1;
+  int64 timeToLiveTicks = 2;
+  bytes metadata = 3;
+}
+
+// Deletes the lease and advances the global lease sequence past its version
+message DeleteLease
+{
+  string leaseId = 1;
+}
+
+// Compare-and-set transition of the lease to the acquired state.
+// The transition always increments the version, so the new version is not stored
+message AcquireLease
+{
+  string leaseId = 1;
+  int64 expectedVersion = 2;
+  bytes ownerId = 3;
+  int64 createdAtUnixMs = 4;
+}
+
+// Compare-and-set transition of the lease to the released state.
+// The transition always increments the version, so the new version is not stored
+message ReleaseLease
+{
+  string leaseId = 1;
+  int64 expectedVersion = 2;
+}
+
+// Compare-and-set replacement of the metadata of the lease held by the owner at the expected version.
+// The version, the owner, and the creation time remain the same, so the update doesn't renew the lease
+message UpdateLeaseMetadata
+{
+  string leaseId = 1;
+  bytes ownerId = 2;
+  int64 version = 3;
+  bytes metadata = 4;
+}

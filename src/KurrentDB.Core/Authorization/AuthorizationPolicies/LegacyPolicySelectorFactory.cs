@@ -167,6 +167,10 @@ public class LegacyPolicySelectorFactory : IPolicySelectorFactory {
 		policy.RequireAuthenticated(Operations.UserIndexes.List);
 		policy.RequireAuthenticated(Operations.UserIndexes.Read);
 
+		policy.AddMatchAnyAssertion(Operations.Leases.Create, Grant.Allow, OperationsOrAdmins);
+		policy.AddMatchAnyAssertion(Operations.Leases.Delete, Grant.Allow, OperationsOrAdmins);
+		policy.RequireAuthenticated(Operations.Leases.Acquire);
+
 		policy.AddMatchAnyAssertion(Operations.Kontext.Workspaces.Create, Grant.Allow, OperationsOrAdmins);
 		policy.AddMatchAnyAssertion(Operations.Kontext.Workspaces.Start, Grant.Allow, OperationsOrAdmins);
 		policy.AddMatchAnyAssertion(Operations.Kontext.Workspaces.Stop, Grant.Allow, OperationsOrAdmins);

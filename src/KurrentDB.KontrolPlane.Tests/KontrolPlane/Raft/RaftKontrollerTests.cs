@@ -6,12 +6,16 @@ namespace KurrentDB.KontrolPlane.Raft;
 using DataPlane;
 
 [Collection("RaftKontroller")]
-public class RaftKontrollerTests : DirectoryFixture<RaftKontrollerTests> {
+public partial class RaftKontrollerTests : DirectoryFixture<RaftKontrollerTests> {
 	private static readonly IPEndPoint Address = new(IPAddress.Loopback, 3269);
-	private readonly RaftKontroller _kontroller;
+	private RaftKontroller _kontroller;
 
 	public RaftKontrollerTests() {
-		_kontroller = new(new RaftKontroller.Options {
+		_kontroller = CreateKontroller();
+	}
+
+	private RaftKontroller CreateKontroller() {
+		return new(new RaftKontroller.Options {
 			ListenAddress = Address,
 			HeartbeatTimeout = TimeSpan.FromDays(1), // elect leader just once
 			ConnectionPoolCapacity = 10,

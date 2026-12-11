@@ -8,6 +8,8 @@
 	<ItemGroup>
 		<!-- Override vulnerable transitive from `bunit` -->
 		<PackageReference Include="AngleSharp" />
+		<!-- Override vulnerable transitive from `bunit` (GHSA-rqwp-67g9-2w53) -->
+		<PackageReference Include="Microsoft.Extensions.Validation" />
 		<PackageReference Include="bunit" />
 		<PackageReference Include="MudBlazor" />
 	</ItemGroup>

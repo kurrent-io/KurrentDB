@@ -1,0 +1,185 @@
+// ******************************************************************************************
+// This protocol is UNSTABLE in the sense of being subject to change.
+// ******************************************************************************************
+
+edition = "2023";
+
+package kurrentdb.protocol.v2.leases;
+
+option csharp_namespace = "KurrentDB.Protocol.V2.Leases";
+
+import "google/protobuf/duration.proto";
+
+// Manages distributed leases.
+//
+// A lease must be created explicitly before it can be acquired. At most one owner holds the lease at a time.
+// The lease that is not released explicitly can be taken over by another owner only after its time-to-live elapses.
+//
+// Errors:
+// - LEASES_ERROR_LEASE_ALREADY_EXISTS: Create is called for the existing lease
+// - LEASES_ERROR_LEASE_NOT_FOUND: Delete is called for the lease that doesn't exist
+// - LEASES_ERROR_LEASE_UNAVAILABLE: Acquire is called for the lease that cannot be acquired by the specified owner
+// - LEASES_ERROR_LEASE_NOT_HELD: Renew, UpdateMetadata, or Release is called for the lease that is not held by the specified owner
+// - LEASES_ERROR_LEASES_NOT_SUPPORTED: the server doesn't support leases, e.g., the cluster doesn't use the Kontrol Plane
+// - SERVER_ERROR_ACCESS_DENIED: Create and Delete require the admin or operations role, other methods require an authenticated user
+// - SERVER_ERROR_BAD_REQUEST: the lease name is empty or longer than 1024 characters, the owner identifier is not a valid non-empty UUID,
+//   the fencing token is negative, or the time-to-live is less than the minimum allowed value
+service LeasesService {
+  // Creates a new lease.
+  //
+  // The created lease is released, so it can be acquired immediately.
+  // The lease can be re-created after deletion. The fencing token of the re-created lease is always greater
+  // than the fencing token of the deleted one.
+  //
+  // If the response is lost, the repeated request can fail with LEASES_ERROR_LEASE_ALREADY_EXISTS
+  // even though the first attempt has succeeded.
+  rpc Create(CreateLeaseRequest) returns (CreateLeaseResponse);
+
+  // Deletes the lease regardless of its owner.
+  //
+  // The current owner is not notified. Its next renewal fails.
+  //
+  // If the response is lost, the repeated request can fail with LEASES_ERROR_LEASE_NOT_FOUND
+  // even though the first attempt has succeeded.
+  rpc Delete(DeleteLeaseRequest) returns (DeleteLeaseResponse);
+
+  // Acquires the lease for the specified owner.
+  //
+  // The lease can be acquired if it's released, expired, or already held by the same owner.
+  // Every successful acquisition increments the fencing token of the lease, even if the lease is already held by the same owner.
+  // The owner must pass the returned fencing token to the resources protected by the lease, so they can reject
+  // the requests of the previous owners.
+  //
+  // The request doesn't require the actual fencing token of the lease, so it can be repeated safely by the same owner
+  // if the response is lost.
+  //
+  // Fails with LEASES_ERROR_LEASE_UNAVAILABLE if the lease doesn't exist, it's held by another owner,
+  // or it has been changed concurrently. The client can retry the acquisition later.
+  rpc Acquire(AcquireLeaseRequest) returns (AcquireLeaseResponse);
+
+  // Renews the lease held by the specified owner.
+  //
+  // The renewal doesn't change the fencing token of the lease.
+  //
+  // The request doesn't require the actual fencing token of the lease, so it can be repeated safely by the same owner
+  // if the response is lost.
+  //
+  // Fails with LEASES_ERROR_LEASE_NOT_HELD if the lease doesn't exist, it's not held by the specified owner,
+  // it's expired, or it has been changed concurrently. The expired lease must be acquired again.
+  rpc Renew(RenewLeaseRequest) returns (RenewLeaseResponse);
+
+  // Replaces the metadata of the lease held by the specified owner with the specified fencing token.
+  //
+  // The update doesn't change the fencing token of the lease and doesn't renew it, so the owner must keep renewing the lease.
+  // The fencing token is the one returned by the acquisition. It identifies the ownership epoch, so the update made
+  // within the previous epoch of the same owner is rejected. The request can be repeated safely by the same owner
+  // if the response is lost.
+  //
+  // Fails with LEASES_ERROR_LEASE_NOT_HELD if the lease doesn't exist, it's not held by the specified owner
+  // with the specified fencing token, or it's expired.
+  rpc UpdateMetadata(UpdateLeaseMetadataRequest) returns (UpdateLeaseMetadataResponse);
+
+  // Releases the lease held by the specified owner.
+  //
+  // The released lease can be acquired by another owner immediately, without waiting for its time-to-live.
+  // The expired lease can be released by its last owner if it's not yet acquired by another owner.
+  // The release increments the fencing token of the lease and preserves its metadata.
+  //
+  // Fails with LEASES_ERROR_LEASE_NOT_HELD if the lease doesn't exist, it's not held by the specified owner,
+  // or it has been changed concurrently. If the response is lost, the repeated request fails with
+  // LEASES_ERROR_LEASE_NOT_HELD even though the first attempt has succeeded.
+  rpc Release(ReleaseLeaseRequest) returns (ReleaseLeaseResponse);
+}
+
+// The state of the lease held by the owner.
+message LeaseInfo {
+  // The fencing token of the lease. It's incremented by the acquisition and the release only, so it identifies
+  // the ownership epoch. The fencing token never decreases, even if the lease is deleted and re-created,
+  // but its values are not consecutive. The fencing tokens are comparable within the same lease only.
+  int64 fencing_token = 1;
+
+  // The time-to-live remaining at the moment the operation completes. The owner must measure it from the moment
+  // it has sent the request, so the owner's view of the expiration is never later than the view of the server.
+  // The owner must renew the lease well before the remaining time elapses.
+  google.protobuf.Duration remaining_time = 2;
+}
+
+message CreateLeaseRequest {
+  // The name of the lease. Must not be empty.
+  string name = 1;
+
+  // The time-to-live of the lease. The owner must renew the lease within this period; otherwise, the lease can be taken over
+  // by another owner. Must be large enough to give the owner time to renew the lease; the minimum value is defined by the server.
+  google.protobuf.Duration time_to_live = 2;
+
+  // The metadata associated with the lease. It's returned to the owner on acquisition and can be updated by the owner.
+  bytes metadata = 3;
+}
+
+message CreateLeaseResponse {
+}
+
+message DeleteLeaseRequest {
+  // The name of the lease.
+  string name = 1;
+}
+
+message DeleteLeaseResponse {
+}
+
+message AcquireLeaseRequest {
+  // The name of the lease.
+  string name = 1;
+
+  // The identifier of the owner (must be a valid UUID/GUID). It must be unique across all the owners of the lease.
+  string owner_id = 2;
+}
+
+message AcquireLeaseResponse {
+  // The acquired lease.
+  LeaseInfo lease = 1;
+
+  // The metadata associated with the lease.
+  bytes metadata = 2;
+}
+
+message RenewLeaseRequest {
+  // The name of the lease.
+  string name = 1;
+
+  // The identifier of the owner (must be a valid UUID/GUID).
+  string owner_id = 2;
+}
+
+message RenewLeaseResponse {
+  // The renewed lease.
+  LeaseInfo lease = 1;
+}
+
+message UpdateLeaseMetadataRequest {
+  // The name of the lease.
+  string name = 1;
+
+  // The identifier of the owner (must be a valid UUID/GUID).
+  string owner_id = 2;
+
+  // The fencing token of the lease returned by the acquisition.
+  int64 fencing_token = 3;
+
+  // The new metadata associated with the lease. Empty metadata clears the current one.
+  bytes metadata = 4;
+}
+
+message UpdateLeaseMetadataResponse {
+}
+
+message ReleaseLeaseRequest {
+  // The name of the lease.
+  string name = 1;
+
+  // The identifier of the owner (must be a valid UUID/GUID).
+  string owner_id = 2;
+}
+
+message ReleaseLeaseResponse {
+}
