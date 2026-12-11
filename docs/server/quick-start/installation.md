@@ -61,6 +61,10 @@ The name of the KurrentDB package is `kurrentdb`.
 
 ### Ubuntu/Debian packages
 
+::: warning
+Ubuntu 24.04 and later, by default, will automatically restart the `kurrentdb` service due to package upgrades. See the [guidance](./unattended-upgrades.md) for details.
+:::
+
 Debian packages can be found in the following repositories:
 
 * [kurrent-lts](https://cloudsmith.io/~eventstore/repos/kurrent-lts/packages/?q=format%3Adeb+name%3Akurrentdb) containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.
