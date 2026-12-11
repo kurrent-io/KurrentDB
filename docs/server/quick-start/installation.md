@@ -53,6 +53,10 @@ The name of the EventStoreDB package is `eventstoredb-ee`.
 
 ### Ubuntu packages
 
+::: warning
+Ubuntu 24.04 and later, by default, will automatically restart the `eventstore` service due to package upgrades. See the [guidance](./unattended-upgrades.md) for details.
+:::
+
 #### Distribution setup
 To install packages, you can quickly set up the repository automatically (recommended):
 
