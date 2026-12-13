@@ -69,9 +69,6 @@ public partial class RaftKontroller : IAsyncDisposable {
 				LowerValue = options.LowerElectionTimeout,
 				UpperValue = options.UpperElectionTimeout,
 			},
-			// The constructor initializes the request timeout from the default election timeout of the configuration,
-			// so it must be set explicitly to keep it equal to the lower election timeout
-			RequestTimeout = TimeSpan.FromMilliseconds(options.LowerElectionTimeout),
 			HeartbeatThreshold = 0.5D,
 			AggressiveLeaderStickiness = true,
 			SuppressGcDuringReplication = false,
