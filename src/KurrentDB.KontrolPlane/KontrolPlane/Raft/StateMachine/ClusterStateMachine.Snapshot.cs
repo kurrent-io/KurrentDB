@@ -9,7 +9,7 @@ using static System.Globalization.CultureInfo;
 namespace KurrentDB.KontrolPlane.Raft.StateMachine;
 
 partial class ClusterStateMachine {
-	private readonly nint openFileFunction;
+	private readonly nint _openFileFunction;
 	private volatile SnapshotFile? _persistentSnapshot;
 
 	ISnapshot? ISnapshotManager.Snapshot => _persistentSnapshot;
@@ -91,9 +91,9 @@ partial class ClusterStateMachine {
 		// This operation is atomic on modern file systems
 		File.Move(sourceFileName, destFileName, overwrite: true);
 
-		if (OperatingSystem.IsLinux() && openFileFunction is not 0) {
+		if (OperatingSystem.IsLinux() && _openFileFunction is not 0) {
 			FlushToDisk(Path.GetDirectoryName(destFileName),
-				(delegate*unmanaged<byte*, int, int, int>)openFileFunction);
+				(delegate*unmanaged<byte*, int, int, int>)_openFileFunction);
 		}
 	}
 
