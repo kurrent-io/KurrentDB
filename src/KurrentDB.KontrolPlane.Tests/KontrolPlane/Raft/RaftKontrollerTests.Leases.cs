@@ -17,8 +17,8 @@ partial class RaftKontrollerTests {
 		// absent lease cannot be acquired
 		Assert.Null(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 
-		Assert.True(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken));
-		Assert.False(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken));
+		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken));
+		Assert.Null(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken));
 
 		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 		Assert.True(acquired.LeaseInfo.Version > 0L);
@@ -72,8 +72,8 @@ partial class RaftKontrollerTests {
 		Assert.Equal(2L, await Leases.TryUpdateMetadataAsync(leaseId, owner2, reacquired.LeaseInfo.Version, reacquired.MetadataRevision,
 			metadata, TestToken));
 
-		Assert.True(await Leases.RemoveAsync(leaseId, TestToken));
-		Assert.False(await Leases.RemoveAsync(leaseId, TestToken));
+		Assert.True(await Leases.RemoveAsync(leaseId, null, TestToken));
+		Assert.False(await Leases.RemoveAsync(leaseId, null, TestToken));
 		Assert.Null(await Leases.TryRenewAsync(leaseId, owner2, TestToken));
 	}
 
@@ -81,9 +81,9 @@ partial class RaftKontrollerTests {
 	public async Task RemoveLeaseThatWasNeverAcquired() {
 		const string leaseId = "lease";
 
-		Assert.True(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
-		Assert.True(await Leases.RemoveAsync(leaseId, TestToken));
-		Assert.False(await Leases.RemoveAsync(leaseId, TestToken));
+		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		Assert.True(await Leases.RemoveAsync(leaseId, null, TestToken));
+		Assert.False(await Leases.RemoveAsync(leaseId, null, TestToken));
 	}
 
 	[Fact]
@@ -91,11 +91,11 @@ partial class RaftKontrollerTests {
 		const string leaseId = "lease";
 		var owner = Guid.NewGuid();
 
-		Assert.True(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
 		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
-		Assert.True(await Leases.RemoveAsync(leaseId, TestToken));
+		Assert.True(await Leases.RemoveAsync(leaseId, null, TestToken));
 
-		Assert.True(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
 		var reacquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
 		Assert.True(reacquired.LeaseInfo.Version > acquired.LeaseInfo.Version);
 	}
@@ -106,7 +106,7 @@ partial class RaftKontrollerTests {
 		var ttl = TimeSpan.FromMilliseconds(500); // must not be less than the heartbeat period + ConnectTimeout (150ms by default)
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 
-		Assert.True(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
+		Assert.NotNull(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
 		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 		Assert.Null(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
 
@@ -124,7 +124,7 @@ partial class RaftKontrollerTests {
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 		byte[] metadata = [1];
 
-		Assert.True(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
+		Assert.NotNull(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
 		var (info, _, revision) = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 		var version = info.Version;
 
@@ -143,12 +143,32 @@ partial class RaftKontrollerTests {
 	}
 
 	[Fact]
+	public async Task DeletionIsBoundToIncarnation() {
+		const string leaseId = "lease";
+		var owner = Guid.NewGuid();
+
+		var incarnation1 = Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
+		Assert.False(await Leases.RemoveAsync(leaseId, incarnation1 + 1L, TestToken));
+		Assert.True(await Leases.RemoveAsync(leaseId, incarnation1, TestToken));
+
+		// the repeated deletion of the first incarnation cannot delete the re-created lease
+		var incarnation2 = Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		Assert.True(incarnation2 > incarnation1);
+		Assert.False(await Leases.RemoveAsync(leaseId, incarnation1, TestToken));
+		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
+
+		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Leases.RemoveAsync(leaseId, -1L, TestToken).AsTask());
+		Assert.True(await Leases.RemoveAsync(leaseId, incarnation2, TestToken));
+	}
+
+	[Fact]
 	public async Task StaleMetadataUpdateIsRejected() {
 		const string leaseId = "lease";
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 		byte[] metadata1 = [1], metadata2 = [2];
 
-		Assert.True(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
 		var (info, _, revision) = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 		var version = info.Version;
 
@@ -179,7 +199,7 @@ partial class RaftKontrollerTests {
 		var ttl = TimeSpan.FromMilliseconds(500);
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 
-		Assert.True(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
+		Assert.NotNull(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
 		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 
 		// restart the node, so it becomes the leader in the new term

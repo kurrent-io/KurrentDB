@@ -28,7 +28,7 @@ public class LeasesServiceTests {
 		var owner1 = NewOwnerId();
 		var owner2 = NewOwnerId();
 
-		await LeasesClient.CreateAsync(new() {
+		var created = await LeasesClient.CreateAsync(new() {
 			Name = name,
 			TimeToLive = TimeToLive,
 			Metadata = ByteString.CopyFrom(1, 2),
@@ -90,7 +90,7 @@ public class LeasesServiceTests {
 			() => LeasesClient.UpdateMetadataAsync(new() { Name = name, OwnerId = owner1, FencingToken = token }, cancellationToken: ct).ResponseAsync);
 
 		// the lease can be deleted regardless of its owner
-		await LeasesClient.DeleteAsync(new() { Name = name }, cancellationToken: ct);
+		await LeasesClient.DeleteAsync(new() { Name = name, Incarnation = created.Incarnation }, cancellationToken: ct);
 		await AssertError(StatusCode.FailedPrecondition,
 			() => LeasesClient.RenewAsync(new() { Name = name, OwnerId = owner2 }, cancellationToken: ct).ResponseAsync);
 	}
@@ -137,6 +137,29 @@ public class LeasesServiceTests {
 	public async ValueTask delete_fails_when_lease_not_found(CancellationToken ct) =>
 		await AssertError(StatusCode.NotFound,
 			() => LeasesClient.DeleteAsync(new() { Name = NewLeaseName() }, cancellationToken: ct).ResponseAsync);
+
+	[Test]
+	public async ValueTask delete_of_previous_incarnation_keeps_recreated_lease(CancellationToken ct) {
+		var name = NewLeaseName();
+
+		var first = await LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct);
+		await LeasesClient.DeleteAsync(new() { Name = name, Incarnation = first.Incarnation }, cancellationToken: ct);
+		var second = await LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct);
+		await Assert.That(second.Incarnation).IsGreaterThan(first.Incarnation);
+
+		// the repeated deletion of the first incarnation doesn't delete the re-created lease
+		await AssertError(StatusCode.NotFound,
+			() => LeasesClient.DeleteAsync(new() { Name = name, Incarnation = first.Incarnation }, cancellationToken: ct).ResponseAsync);
+		await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = NewOwnerId() }, cancellationToken: ct);
+
+		// the deletion without the incarnation deletes any incarnation
+		await LeasesClient.DeleteAsync(new() { Name = name }, cancellationToken: ct);
+	}
+
+	[Test]
+	public async ValueTask delete_fails_when_incarnation_is_negative(CancellationToken ct) =>
+		await AssertError(StatusCode.InvalidArgument,
+			() => LeasesClient.DeleteAsync(new() { Name = NewLeaseName(), Incarnation = -1L }, cancellationToken: ct).ResponseAsync);
 
 	[Test]
 	public async ValueTask acquire_fails_when_lease_not_found(CancellationToken ct) =>

@@ -24,6 +24,7 @@ enum LeasesError {
   // - Lease name typo
   // - The lease was never created, or it has been deleted
   // - The repeated deletion after the lost response
+  // - The deletion specifies the incarnation of the lease that has been deleted and re-created
   //
   // Client action: Verify the lease name is correct. Create the lease first.
   LEASES_ERROR_LEASE_NOT_FOUND = 1 [(kurrent.rpc.error) = {

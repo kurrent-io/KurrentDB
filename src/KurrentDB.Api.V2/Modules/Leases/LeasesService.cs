@@ -40,9 +40,9 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	public override async Task<CreateLeaseResponse> Create(CreateLeaseRequest request, ServerCallContext context) {
 		await PrepareAsync(request, CreateLeaseValidator.Instance, CreateOperation, context);
 
-		bool created;
+		long? incarnation;
 		try {
-			created = await _leases.TryAddAsync(request.Name, request.TimeToLive.ToTimeSpan(), request.Metadata.Memory, context.CancellationToken);
+			incarnation = await _leases.TryAddAsync(request.Name, request.TimeToLive.ToTimeSpan(), request.Metadata.Memory, context.CancellationToken);
 		} catch (ArgumentException e) {
 			// The provider rejects the metadata that exceeds its size limit,
 			// or the time-to-live that is less than the minimum allowed value
@@ -51,13 +51,15 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 				e.Message);
 		}
 
-		return created ? new() : throw ApiErrors.LeaseAlreadyExists(request.Name);
+		return incarnation is { } value
+			? new() { Incarnation = value }
+			: throw ApiErrors.LeaseAlreadyExists(request.Name);
 	}
 
 	public override async Task<DeleteLeaseResponse> Delete(DeleteLeaseRequest request, ServerCallContext context) {
 		await PrepareAsync(request, DeleteLeaseValidator.Instance, DeleteOperation, context);
 
-		return await _leases.RemoveAsync(request.Name, context.CancellationToken)
+		return await _leases.RemoveAsync(request.Name, request.HasIncarnation ? request.Incarnation : null, context.CancellationToken)
 			? new()
 			: throw ApiErrors.LeaseNotFound(request.Name);
 	}

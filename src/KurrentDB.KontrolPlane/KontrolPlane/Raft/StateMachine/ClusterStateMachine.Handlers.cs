@@ -70,7 +70,7 @@ partial class ClusterStateMachine {
 				Apply(currentState,
 					await DeserializeAsync<LogEntries.CreateLease>(entry, token),
 					in commandInfo,
-					entry.Context as StrongBox<bool>);
+					entry.Context as StrongBox<long?>);
 				break;
 			case LogEntries.DeleteLease.TypeId:
 				Apply(currentState,
@@ -189,7 +189,7 @@ partial class ClusterStateMachine {
 	private static void Apply(ClusterState currentState,
 		LogEntries.CreateLease command,
 		in CommandInfo commandInfo,
-		StrongBox<bool>? resultContainer) {
+		StrongBox<long?>? resultContainer) {
 		var result = currentState.Update(command, in commandInfo);
 		resultContainer?.Value = result;
 	}

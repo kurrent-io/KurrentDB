@@ -108,7 +108,8 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 	// at the new version, so the metadata read after the acquisition is the actual one at the moment of the acquisition.
 	// The metadata revision is read from the same row, so it matches the metadata.
 	// Returns null if the lease is changed since then (e.g., released or deleted).
-	internal async ValueTask<(ReadOnlyMemory<byte> Metadata, long Revision)?> TryReadMetadataAsync(string leaseId, long version,
+	internal async ValueTask<(ReadOnlyMemory<byte> Metadata, long Revision)?> TryReadMetadataAsync(string leaseId,
+		long version,
 		CancellationToken token)
 		=> await ReadLeaseAsync(leaseId, token) is { } lease && lease.Version == version
 			? (lease.Metadata, lease.MetadataRevision)

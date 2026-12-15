@@ -17,7 +17,7 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 	/// <inheritdoc cref="IKontrolPlane.LeaseProvider"/>
 	public ILeaseProvider LeaseProvider => this;
 
-	async ValueTask<bool> ILeaseProvider.TryAddAsync(string leaseId,
+	async ValueTask<long?> ILeaseProvider.TryAddAsync(string leaseId,
 		TimeSpan timeToLive,
 		ReadOnlyMemory<byte> metadata,
 		CancellationToken token) {
@@ -30,17 +30,24 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 				static (client, request, token) => client.AddLeaseAsync(request, cancellationToken: token),
 				token);
 
-			return response.Success;
+			return response.HasIncarnation ? response.Incarnation : null;
 		} catch (ArgumentException e) when (IsMessageTooLarge(e)) {
 			throw MetadataTooLarge(e);
 		}
 	}
 
-	async ValueTask<bool> ILeaseProvider.RemoveAsync(string leaseId, CancellationToken token) {
+	async ValueTask<bool> ILeaseProvider.RemoveAsync(string leaseId, long? incarnation, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 
+		var request = new RemoveLeaseRequest { LeaseId = leaseId };
+		if (incarnation.HasValue) {
+			ArgumentOutOfRangeException.ThrowIfNegative(incarnation.GetValueOrDefault(), nameof(incarnation));
+			request.Incarnation = incarnation.GetValueOrDefault();
+		}
+
+		// The incarnation binds the repeated request to the original lease, so the retry cannot delete the re-created one
 		var response = await InvokeOnLeaderAsync(
-			new RemoveLeaseRequest { LeaseId = leaseId },
+			request,
 			static (client, request, token) => client.RemoveLeaseAsync(request, cancellationToken: token),
 			token);
 

@@ -8,18 +8,34 @@ using Kurrent.Quack;
 namespace KurrentDB.KontrolPlane.Raft.StateMachine;
 
 using static Queries.Leases.PersistentLease;
+using Queries.Leases;
 
 using LogEntries;
 
 // Persistent storage for DotNext.Threading.Leases.LeaseState<TMetadata>.
 // RenewalStamp is not persisted: according to its contract, the stamp can be kept in memory by the lease provider.
 partial class ClusterState {
-	// Creates the released lease. The version is taken from the global lease sequence.
-	// Returns false if the lease already exists.
-	public bool Update(CreateLease command, in CommandInfo info) {
-		bool result;
+	// Creates the released lease. The version is taken from the global lease sequence, and it's also the incarnation
+	// of the lease. The incarnation never changes, and it's unique across the re-creations of the lease with the same name,
+	// because the deletion advances the sequence past any version of the deleted lease.
+	// Returns the incarnation of the created lease; or null if the lease already exists.
+	public long? Update(CreateLease command, in CommandInfo info) {
+		long? result;
 		if (IsValidTimeToLive(command.TimeToLiveTicks)) {
-			result = Update<CreateLeaseStmt, bool>(new(command), info);
+			result = Update<CreateLeaseStmt, long?>(new(command), info);
+		} else {
+			AdvanceStateMachine(info);
+			result = null;
+		}
+
+		return result;
+	}
+
+	// Returns false if the lease doesn't exist, or its incarnation doesn't match the expected one (if specified)
+	public bool Update(DeleteLease command, in CommandInfo info) {
+		bool result;
+		if (!command.HasIncarnation || command.Incarnation >= 0L) {
+			result = Update<DeleteLeaseStmt, bool>(new(command), info);
 		} else {
 			AdvanceStateMachine(info);
 			result = false;
@@ -27,10 +43,6 @@ partial class ClusterState {
 
 		return result;
 	}
-
-	// Returns false if the lease doesn't exist
-	public bool Update(DeleteLease command, in CommandInfo info)
-		=> Update<DeleteLeaseStmt, bool>(new(command), info);
 
 	// Compare-and-set: returns false if the version of the lease doesn't match to the expected one.
 	// Acquisition always increments the version. The renewal by the same owner keeps the version,
@@ -72,10 +84,10 @@ partial class ClusterState {
 [StructLayout(LayoutKind.Auto)]
 file readonly struct CreateLeaseStmt(CreateLease command)
 	: IPreparedStatement<(string LeaseId, long CreatedAt, long TimeToLive, ReadOnlyMemory<byte> Metadata)>,
-		ISupplier<DuckDBAdvancedConnection, bool> {
+		ISupplier<DuckDBAdvancedConnection, long?> {
 	public static ReadOnlySpan<byte> CommandText => """
-	                                                INSERT OR IGNORE INTO lease (id, version, created_at, owner_id, time_to_live, metadata)
-	                                                SELECT $1, next_version, $2, 0, $3, $4 FROM lease_sequence;
+	                                                INSERT OR IGNORE INTO lease (id, version, incarnation, created_at, owner_id, time_to_live, metadata)
+	                                                SELECT $1, next_version, next_version, $2, 0, $3, $4 FROM lease_sequence;
 	                                                """u8;
 
 	public static StatementBindingResult Bind(
@@ -87,42 +99,51 @@ file readonly struct CreateLeaseStmt(CreateLease command)
 		{ args.Metadata.Span, BlobType.Raw },
 	};
 
-	bool ISupplier<DuckDBAdvancedConnection, bool>.Invoke(DuckDBAdvancedConnection connection)
+	// The incarnation is read within the same transaction, so it belongs to the created lease
+	long? ISupplier<DuckDBAdvancedConnection, long?>.Invoke(DuckDBAdvancedConnection connection)
 		=> connection.ExecuteNonQuery<(string, long, long, ReadOnlyMemory<byte>), CreateLeaseStmt>(new(
-			command.LeaseId,
-			ReleasedLeaseTimestamp,
-			command.TimeToLiveTicks,
-			command.Metadata.Memory)) > 0L;
+			   command.LeaseId,
+			   ReleasedLeaseTimestamp,
+			   command.TimeToLiveTicks,
+			   command.Metadata.Memory)) > 0L
+		   && connection.GetLease(command.LeaseId).FirstOrDefault().TryGet(out var lease)
+			? lease.Incarnation
+			: null;
 }
 
 [StructLayout(LayoutKind.Auto)]
-file readonly struct AdvanceLeaseSequenceStmt : IPreparedStatement<ValueTuple<string>> {
-	// The version of the re-created lease must be greater than any version of the deleted lease
+file readonly struct AdvanceLeaseSequenceStmt : IPreparedStatement<(string LeaseId, long Incarnation)> {
+	// The version of the re-created lease must be greater than any version of the deleted lease.
+	// The negative incarnation matches any lease
 	public static ReadOnlySpan<byte> CommandText => """
 	                                                UPDATE lease_sequence
 	                                                SET next_version = greatest(next_version, l.version + 1)
 	                                                FROM lease l
-	                                                WHERE l.id = $1;
+	                                                WHERE l.id = $1 AND ($2 < 0 OR l.incarnation = $2);
 	                                                """u8;
 
-	public static StatementBindingResult Bind(in ValueTuple<string> args, PreparedStatement source) => new(source) {
-		args.Item1,
+	public static StatementBindingResult Bind(in (string LeaseId, long Incarnation) args, PreparedStatement source) => new(source) {
+		args.LeaseId,
+		args.Incarnation,
 	};
 }
 
 [StructLayout(LayoutKind.Auto)]
 file readonly struct DeleteLeaseStmt(DeleteLease command)
-	: IPreparedStatement<ValueTuple<string>>,
+	: IPreparedStatement<(string LeaseId, long Incarnation)>,
 		ISupplier<DuckDBAdvancedConnection, bool> {
-	public static ReadOnlySpan<byte> CommandText => "DELETE FROM lease WHERE id = $1;"u8;
+	// The negative incarnation matches any lease. Otherwise, the repeated request cannot delete the re-created lease
+	public static ReadOnlySpan<byte> CommandText => "DELETE FROM lease WHERE id = $1 AND ($2 < 0 OR incarnation = $2);"u8;
 
-	public static StatementBindingResult Bind(in ValueTuple<string> args, PreparedStatement source) => new(source) {
-		args.Item1,
+	public static StatementBindingResult Bind(in (string LeaseId, long Incarnation) args, PreparedStatement source) => new(source) {
+		args.LeaseId,
+		args.Incarnation,
 	};
 
 	bool ISupplier<DuckDBAdvancedConnection, bool>.Invoke(DuckDBAdvancedConnection connection) {
-		connection.ExecuteNonQuery<ValueTuple<string>, AdvanceLeaseSequenceStmt>(new(command.LeaseId));
-		return connection.ExecuteNonQuery<ValueTuple<string>, DeleteLeaseStmt>(new(command.LeaseId)) > 0L;
+		var args = (command.LeaseId, command.HasIncarnation ? command.Incarnation : -1L);
+		connection.ExecuteNonQuery<(string, long), AdvanceLeaseSequenceStmt>(args);
+		return connection.ExecuteNonQuery<(string, long), DeleteLeaseStmt>(args) > 0L;
 	}
 }
 

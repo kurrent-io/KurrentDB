@@ -82,6 +82,9 @@ message CreateLease
 message DeleteLease
 {
   string leaseId = 1;
+
+  // The expected incarnation of the lease. If absent, the lease is deleted regardless of its incarnation
+  optional int64 incarnation = 2;
 }
 
 // Compare-and-set transition of the lease to the acquired state.

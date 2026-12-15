@@ -14,7 +14,7 @@ public static class LeaseProviderClientExtensions {
 		/// <param name="leaseId">The identifier of the lease.</param>
 		/// <param name="provider">The time provider.</param>
 		/// <returns>A lease consumer.</returns>
-		public KontrolPlaneLeaseConsumer GetLease(string leaseId, TimeProvider? provider = null)
+		public KPlaneLeaseConsumer GetLease(string leaseId, TimeProvider? provider = null)
 			=> new(client, leaseId, provider);
 	}
 }

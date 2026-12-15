@@ -27,7 +27,7 @@ partial class RaftKontroller : ILeaseManager {
 
 	ILeaseManager IKontroller.LeaseManager => this;
 
-	async ValueTask<bool> ILeaseProvider.TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token) {
+	async ValueTask<long?> ILeaseProvider.TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 		ArgumentOutOfRangeException.ThrowIfGreaterThan(leaseId.Length, ILeaseProvider.MaxLeaseIdLength, nameof(leaseId));
 		Timeout.Validate(timeToLive);
@@ -50,12 +50,14 @@ partial class RaftKontroller : ILeaseManager {
 		}
 	}
 
-	async ValueTask<bool> ILeaseProvider.RemoveAsync(string leaseId, CancellationToken token) {
+	async ValueTask<bool> ILeaseProvider.RemoveAsync(string leaseId, long? incarnation, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
+		if (incarnation.HasValue)
+			ArgumentOutOfRangeException.ThrowIfNegative(incarnation.GetValueOrDefault(), nameof(incarnation));
 
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
-			if (!await _raft.DeleteLeaseAsync(leaseId, tokenSource.Token))
+			if (!await _raft.DeleteLeaseAsync(leaseId, incarnation, tokenSource.Token))
 				return false;
 
 			// The provider keeps tracking info for the lease until it observes the lease released.

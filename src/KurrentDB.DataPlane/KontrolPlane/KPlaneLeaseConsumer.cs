@@ -1,6 +1,7 @@
 // Copyright (c) Kurrent, Inc and/or licensed to Kurrent, Inc under one or more agreements.
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
+using System.Runtime.InteropServices;
 using DotNext.Threading;
 using DotNext.Threading.Leases;
 
@@ -13,12 +14,12 @@ namespace KurrentDB.KontrolPlane;
 /// The lease must be created by <see cref="ILeaseProvider.TryAddAsync"/> before it can be acquired.
 /// Every instance of the consumer represents a unique owner of the lease.
 /// </remarks>
-public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
+public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 	private readonly ILeaseProvider _client;
 
 	// The metadata and its revision are accessed atomically, because the acquisition and the update can run concurrently
 	// with the getters
-	private Atomic<(ReadOnlyMemory<byte> Value, long Revision)> _metadata;
+	private Atomic<MetadataWithRevision> _metadata;
 
 	/// <summary>
 	/// Initializes a new consumer of the lease.
@@ -26,7 +27,7 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 	/// <param name="client">The lease client.</param>
 	/// <param name="leaseId">The identifier of the lease.</param>
 	/// <param name="provider">The time provider.</param>
-	internal KontrolPlaneLeaseConsumer(ILeaseProvider client, string leaseId, TimeProvider? provider = null)
+	internal KPlaneLeaseConsumer(ILeaseProvider client, string leaseId, TimeProvider? provider = null)
 		: base(provider) {
 		ArgumentNullException.ThrowIfNull(client);
 		ArgumentNullException.ThrowIfNull(leaseId);
@@ -53,7 +54,7 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 	/// The metadata is obtained on the last successful acquisition, or set by the last successful
 	/// <see cref="TryUpdateMetadataAsync"/>.
 	/// </remarks>
-	public ReadOnlyMemory<byte> Metadata => _metadata.Value.Value;
+	public ReadOnlyMemory<byte> Metadata => _metadata.Read<ReadOnlyMemory<byte>, MetadataWithRevision>();
 
 	/// <summary>
 	/// Gets the revision of the metadata.
@@ -62,7 +63,7 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 	/// The revision is obtained on the last successful acquisition, or returned by the last successful
 	/// <see cref="TryUpdateMetadataAsync"/>. It's expected by the next update.
 	/// </remarks>
-	public long MetadataRevision => _metadata.Value.Revision;
+	public long MetadataRevision => _metadata.Read<long, MetadataWithRevision>();
 
 	/// <summary>
 	/// Tries to replace the metadata of the lease held by this consumer.
@@ -84,7 +85,7 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 		if (await _client.TryUpdateMetadataAsync(LeaseId, OwnerId, Version, MetadataRevision, metadata, token) is not { } revision)
 			return false;
 
-		_metadata.Value = (metadata, revision);
+		_metadata.Value = new(metadata, revision);
 		return true;
 	}
 
@@ -93,7 +94,7 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 		if (await _client.TryAcquireAsync(LeaseId, OwnerId, token) is not { } result)
 			return null;
 
-		_metadata.Value = (result.Metadata, result.MetadataRevision);
+		_metadata.Value = new(result.Metadata, result.MetadataRevision);
 		return ToAcquisitionResult(result.LeaseInfo);
 	}
 
@@ -116,4 +117,21 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 		Version = info.Version,
 		TimeToLive = info.RemainingTime,
 	};
+
+	[StructLayout(LayoutKind.Auto)]
+	private readonly struct MetadataWithRevision(in ReadOnlyMemory<byte> value, long revision)
+		: Atomic<MetadataWithRevision>.IFieldReference<long>,
+			Atomic<MetadataWithRevision>.IFieldReference<ReadOnlyMemory<byte>> {
+		public readonly ReadOnlyMemory<byte> Value = value;
+		public readonly long Revision = revision;
+
+		static ref readonly long Atomic<MetadataWithRevision>.IFieldReference<long>.GetReference(
+			in MetadataWithRevision value)
+			=> ref value.Revision;
+
+		static ref readonly ReadOnlyMemory<byte> Atomic<MetadataWithRevision>.IFieldReference<ReadOnlyMemory<byte>>.
+			GetReference(
+				in MetadataWithRevision value)
+			=> ref value.Value;
+	}
 }

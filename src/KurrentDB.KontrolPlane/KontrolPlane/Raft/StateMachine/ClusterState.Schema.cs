@@ -50,6 +50,8 @@ partial class ClusterState {
 	// lease.created_at is a Unix timestamp in milliseconds (UTC). The released lease has created_at equal to
 	// the Unix timestamp of default(DateTimeOffset), because LeaseState<TMetadata>.CreatedAt is default for the released lease.
 	// lease.time_to_live is TimeSpan.Ticks.
+	// lease.incarnation is the version assigned on creation. It never changes, and it's unique across the re-creations
+	// of the lease with the same name, so the deletion can be bound to the specific incarnation.
 	// lease.metadata_revision is incremented by every metadata update, so the stale update of the same owner within the same
 	// ownership epoch cannot overwrite the newer one. It's not changed by the acquisition and the release.
 	// lease_sequence has exactly one row with the lower bound of the version for a newly created lease. The value never decreases,
@@ -58,6 +60,7 @@ partial class ClusterState {
 	                                   CREATE TABLE lease (
 	                                     id VARCHAR PRIMARY KEY,
 	                                     version BIGINT NOT NULL,
+	                                     incarnation BIGINT NOT NULL,
 	                                     created_at BIGINT NOT NULL,
 	                                     owner_id UHUGEINT NOT NULL,
 	                                     time_to_live BIGINT NOT NULL,

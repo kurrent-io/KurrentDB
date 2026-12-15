@@ -26,13 +26,24 @@ for the full description of every operation and the
 | Operation        | Description                                                                          | Permissions             |
 |:-----------------|:-------------------------------------------------------------------------------------|:------------------------|
 | `Create`         | Creates a released lease with the specified time-to-live and initial metadata.        | Admin or Operations     |
-| `Delete`         | Deletes the lease regardless of its owner.                                            | Admin or Operations     |
+| `Delete`         | Deletes the lease regardless of its owner, optionally only the specified incarnation. | Admin or Operations     |
 | `Acquire`        | Acquires the lease if it's released, expired, or already held by the same owner.       | Any authenticated user  |
 | `Renew`          | Extends the lease held by the owner for another time-to-live period.                  | Any authenticated user  |
 | `UpdateMetadata` | Replaces the metadata of the lease held by the owner.                                 | Any authenticated user  |
 | `Release`        | Releases the lease, so another owner can acquire it immediately.                      | Any authenticated user  |
 
 A lease must be created before it can be acquired. Usually, it's created once, when the application is deployed.
+
+### Incarnation
+
+`Create` returns the incarnation of the lease. The incarnation never changes while the lease exists, and a lease that
+is deleted and created again with the same name gets a new one. Only `Delete` accepts it: the owners refer to the lease
+by its name, and the fencing token already distinguishes the ownership epochs of different incarnations.
+
+Pass the incarnation to `Delete` to delete that incarnation only. Otherwise, `Delete` isn't safe to repeat: if the first
+attempt succeeds but its response is lost, and the lease is created again in the meantime, the repeated request deletes
+the new lease, together with its owner and metadata. With the incarnation, the repeated request fails with
+`LEASES_ERROR_LEASE_NOT_FOUND` instead.
 
 ### Owners
 

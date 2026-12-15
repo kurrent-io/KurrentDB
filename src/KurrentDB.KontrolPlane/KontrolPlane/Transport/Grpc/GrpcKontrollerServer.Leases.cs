@@ -12,13 +12,14 @@ partial class GrpcKontrollerServer {
 	public override async Task<AddLeaseResponse> AddLease(AddLeaseRequest request, ServerCallContext context) {
 		var response = new AddLeaseResponse { KontrollerLeader = ByteString.Empty };
 		try {
-			response.Success = await Leases.TryAddAsync(request.LeaseId,
-				TimeSpan.FromTicks(request.TimeToLive),
-				request.Metadata.Memory,
-				context.CancellationToken);
+			if (await Leases.TryAddAsync(request.LeaseId,
+				    TimeSpan.FromTicks(request.TimeToLive),
+				    request.Metadata.Memory,
+				    context.CancellationToken) is { } incarnation)
+				response.Incarnation = incarnation;
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader
-			response.Success = false;
+			response.ClearIncarnation();
 			response.KontrollerLeader = await GetLeaderAsync(context);
 		} catch (ArgumentException e) {
 			throw InvalidArgument(e);
@@ -30,11 +31,15 @@ partial class GrpcKontrollerServer {
 	public override async Task<RemoveLeaseResponse> RemoveLease(RemoveLeaseRequest request, ServerCallContext context) {
 		var response = new RemoveLeaseResponse { KontrollerLeader = ByteString.Empty };
 		try {
-			response.Success = await Leases.RemoveAsync(request.LeaseId, context.CancellationToken);
+			response.Success = await Leases.RemoveAsync(request.LeaseId,
+				request.HasIncarnation ? request.Incarnation : null,
+				context.CancellationToken);
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader
 			response.Success = false;
 			response.KontrollerLeader = await GetLeaderAsync(context);
+		} catch (ArgumentException e) {
+			throw InvalidArgument(e);
 		}
 
 		return response;

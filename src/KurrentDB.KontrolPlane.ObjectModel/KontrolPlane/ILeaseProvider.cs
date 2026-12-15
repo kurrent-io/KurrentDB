@@ -43,6 +43,11 @@ public interface ILeaseProvider {
 	/// <remarks>
 	/// The created lease is released, so it can be acquired immediately. The version of the re-created lease
 	/// is always greater than the version of the deleted one.
+	/// <para>
+	/// The lease gets the incarnation that never changes during its lifetime, and it's unique across the re-creations
+	/// of the lease with the same identifier. It can be passed to <see cref="RemoveAsync"/>, so the repeated deletion
+	/// cannot delete the re-created lease.
+	/// </para>
 	/// </remarks>
 	/// <param name="leaseId">The identifier of the lease.</param>
 	/// <param name="timeToLive">
@@ -51,7 +56,7 @@ public interface ILeaseProvider {
 	/// </param>
 	/// <param name="metadata">The metadata associated with the lease.</param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
-	/// <returns><see langword="true"/> if the lease is created; <see langword="false"/> if the lease already exists.</returns>
+	/// <returns>The incarnation of the created lease; or <see langword="null"/> if the lease already exists.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">
 	/// The length of <paramref name="leaseId"/> is greater than <see cref="MaxLeaseIdLength"/>.
@@ -63,21 +68,34 @@ public interface ILeaseProvider {
 	/// </exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
-	ValueTask<bool> TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token = default);
+	ValueTask<long?> TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token = default);
 
 	/// <summary>
 	/// Deletes the lease.
 	/// </summary>
 	/// <remarks>
 	/// The lease is deleted regardless of its owner. The current owner is not notified: its renewal fails.
+	/// <para>
+	/// If <paramref name="incarnation"/> is specified, only that incarnation of the lease is deleted. Otherwise, the deletion
+	/// is not safe to repeat: if the lease is re-created after the original deletion, the repeated one deletes
+	/// the re-created lease.
+	/// </para>
 	/// </remarks>
 	/// <param name="leaseId">The identifier of the lease.</param>
+	/// <param name="incarnation">
+	/// The incarnation of the lease returned by <see cref="TryAddAsync"/>;
+	/// or <see langword="null"/> to delete the lease regardless of its incarnation.
+	/// </param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
-	/// <returns><see langword="true"/> if the lease is deleted; <see langword="false"/> if the lease doesn't exist.</returns>
+	/// <returns>
+	/// <see langword="true"/> if the lease is deleted; <see langword="false"/> if the lease doesn't exist,
+	/// or its incarnation doesn't match <paramref name="incarnation"/>.
+	/// </returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="incarnation"/> is negative.</exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
-	ValueTask<bool> RemoveAsync(string leaseId, CancellationToken token = default);
+	ValueTask<bool> RemoveAsync(string leaseId, long? incarnation, CancellationToken token = default);
 
 	/// <summary>
 	/// Tries to acquire the lease.

@@ -31,6 +31,10 @@ class DeleteLeaseValidator : RequestValidator<DeleteLeaseRequest> {
 	private DeleteLeaseValidator() {
 		RuleFor(x => x.Name)
 			.SetValidator(LeaseNameValidator.Instance);
+
+		RuleFor(x => x.Incarnation)
+			.GreaterThanOrEqualTo(0L)
+			.When(x => x.HasIncarnation);
 	}
 }
 
