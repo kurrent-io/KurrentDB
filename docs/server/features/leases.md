@@ -128,5 +128,11 @@ The fencing token makes the checkpoint safe: a previous owner that hasn't yet no
 overwrite the checkpoint, because its `UpdateMetadata` call carries an outdated token.
 
 The events processed after the last saved checkpoint are processed again by the next owner, so the processing
-is at-least-once. Make the event handlers idempotent, or pass the fencing token to the systems they write to,
-so they can reject the writes of a previous owner.
+is at-least-once. The event handlers must be idempotent, or they must skip the events that have already been processed.
+For example, a handler can store the position of the event (the stream revision or the log position) together with
+its result in the target system, in the same transaction, and skip any event whose position is not greater than
+the stored one.
+
+The fencing token doesn't detect such repeated events, because the next owner processes them with its own valid token.
+It protects only from a previous owner: pass the token to the systems the handlers write to, so they can reject
+the writes of an owner that has lost the lease but is still running.
