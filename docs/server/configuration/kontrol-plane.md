@@ -155,8 +155,8 @@ can't be shorter than that round takes. The minimum is 700 ms with the default s
 `KontrolPlaneLowerElectionTimeoutMs`, and with `KontrolPlaneAppointmentTimeoutMs` if that is smaller than the lower
 election timeout.
 
-Turning the Kontrol Plane off and on again starts a fresh Kontrol Plane, so the leases must be created again,
-see [Storage](#storage).
+Turning the Kontrol Plane off and on again starts a fresh Kontrol Plane, so the leases must be created again
+and their fencing tokens start again, see [Storage](#storage).
 
 ## Storage
 

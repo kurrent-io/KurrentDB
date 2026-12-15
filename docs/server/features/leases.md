@@ -59,6 +59,11 @@ Every acquisition and every release increments the fencing token of the lease, s
 the ownership epoch. The renewal and the metadata update don't change it. The token never decreases, even if the lease
 is deleted and re-created.
 
+This guarantee holds within the lifetime of the Kontrol Plane state only. Turning the Kontrol Plane off and on again
+starts a fresh Kontrol Plane (see [Storage](../configuration/kontrol-plane.md#storage)), and the tokens start again,
+so they can be lower than, or equal to, the tokens issued before. If the resources protected by the lease remember
+the tokens, reset them together with the Kontrol Plane.
+
 The owner passes the token returned by `Acquire` to the resources protected by the lease. A resource that remembers
 the highest token it has seen can reject the requests of a previous owner, which might still be running because it hasn't
 noticed that its lease has expired.
