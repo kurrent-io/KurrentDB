@@ -115,7 +115,7 @@ public class GrpcKontrolPlaneClientTests {
 		Assert.Equal("leaseId", e.ParamName);
 
 		e = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-			() => client.LeaseProvider.TryUpdateMetadataAsync(leaseId, Guid.NewGuid(), 0L, ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
+			() => client.LeaseProvider.TryUpdateMetadataAsync(leaseId, Guid.NewGuid(), 0L, 0L, ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
 		Assert.Equal("leaseId", e.ParamName);
 	}
 
@@ -133,7 +133,7 @@ public class GrpcKontrolPlaneClientTests {
 		Assert.Equal("metadata", e.ParamName);
 
 		e = await Assert.ThrowsAsync<ArgumentException>(
-			() => client.LeaseProvider.TryUpdateMetadataAsync("lease", Guid.NewGuid(), 0L, metadata, TestToken).AsTask());
+			() => client.LeaseProvider.TryUpdateMetadataAsync("lease", Guid.NewGuid(), 0L, 0L, metadata, TestToken).AsTask());
 		Assert.Equal("metadata", e.ParamName);
 	}
 

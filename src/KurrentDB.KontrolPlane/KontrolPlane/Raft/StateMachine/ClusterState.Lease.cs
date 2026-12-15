@@ -52,11 +52,13 @@ partial class ClusterState {
 	public bool Update(ReleaseLease command, in CommandInfo info)
 		=> Update<ReleaseLeaseStmt, bool>(new(command), info);
 
-	// Compare-and-set: returns false if the lease is not held by the owner at the expected version.
-	// Only the metadata is replaced, so the update doesn't change the version and doesn't renew the lease
+	// Compare-and-set: returns false if the lease is not held by the owner at the expected version, or the metadata revision
+	// doesn't match the expected one. Only the metadata and its revision are changed, so the update doesn't change the version
+	// and doesn't renew the lease
 	public bool Update(UpdateLeaseMetadata command, in CommandInfo info) {
 		bool result;
-		if (command.OwnerId.ToUInt128() != UInt128.Zero) {
+		// The stored revision is never negative, and the expected revision must be incrementable without overflow
+		if (command.OwnerId.ToUInt128() != UInt128.Zero && command.ExpectedMetadataRevision is >= 0L and < long.MaxValue) {
 			result = Update<UpdateLeaseMetadataStmt, bool>(new(command), info);
 		} else {
 			AdvanceStateMachine(info);
@@ -180,28 +182,35 @@ file readonly struct ReleaseLeaseStmt(ReleaseLease command)
 
 [StructLayout(LayoutKind.Auto)]
 file readonly struct UpdateLeaseMetadataStmt(UpdateLeaseMetadata command)
-	: IPreparedStatement<(string LeaseId, long Version, UInt128 OwnerId, ReadOnlyMemory<byte> Metadata)>,
+	: IPreparedStatement<(string LeaseId, long Version, UInt128 OwnerId, ReadOnlyMemory<byte> Metadata, long ExpectedRevision)>,
 		ISupplier<DuckDBAdvancedConnection, bool> {
-	// The released lease has the empty owner, so it never matches
+	// The released lease has the empty owner, so it never matches.
+	// The update is applied only at the expected metadata revision, so the stale update (e.g., the delayed attempt of
+	// the request that has been completed already) cannot overwrite the newer one made by the same owner within the same epoch.
+	// If the revision is already incremented by the same update (the repeated request after the lost response),
+	// the update succeeds without changes, so the owner can retry it safely.
 	public static ReadOnlySpan<byte> CommandText => """
 	                                                UPDATE lease
-	                                                SET metadata = $4
-	                                                WHERE id = $1 AND version = $2 AND owner_id = $3;
+	                                                SET metadata = $4, metadata_revision = $5 + 1
+	                                                WHERE id = $1 AND version = $2 AND owner_id = $3
+	                                                  AND (metadata_revision = $5 OR (metadata_revision = $5 + 1 AND metadata = $4));
 	                                                """u8;
 
 	public static StatementBindingResult Bind(
-		in (string LeaseId, long Version, UInt128 OwnerId, ReadOnlyMemory<byte> Metadata) args,
+		in (string LeaseId, long Version, UInt128 OwnerId, ReadOnlyMemory<byte> Metadata, long ExpectedRevision) args,
 		PreparedStatement source) => new(source) {
 		args.LeaseId,
 		args.Version,
 		args.OwnerId,
 		{ args.Metadata.Span, BlobType.Raw },
+		args.ExpectedRevision,
 	};
 
 	bool ISupplier<DuckDBAdvancedConnection, bool>.Invoke(DuckDBAdvancedConnection connection)
-		=> connection.ExecuteNonQuery<(string, long, UInt128, ReadOnlyMemory<byte>), UpdateLeaseMetadataStmt>(new(
+		=> connection.ExecuteNonQuery<(string, long, UInt128, ReadOnlyMemory<byte>, long), UpdateLeaseMetadataStmt>(new(
 			command.LeaseId,
 			command.Version,
 			command.OwnerId.ToUInt128(),
-			command.Metadata.Memory)) > 0L;
+			command.Metadata.Memory,
+			command.ExpectedMetadataRevision)) > 0L;
 }

@@ -2,7 +2,6 @@
 // Kurrent, Inc licenses this file to you under the Kurrent License v1 (see LICENSE.md).
 
 using System.Runtime.InteropServices;
-using System.Text;
 using DotNext;
 using DotNext.Buffers;
 using DotNext.Buffers.Text;
@@ -51,6 +50,8 @@ partial class ClusterState {
 	// lease.created_at is a Unix timestamp in milliseconds (UTC). The released lease has created_at equal to
 	// the Unix timestamp of default(DateTimeOffset), because LeaseState<TMetadata>.CreatedAt is default for the released lease.
 	// lease.time_to_live is TimeSpan.Ticks.
+	// lease.metadata_revision is incremented by every metadata update, so the stale update of the same owner within the same
+	// ownership epoch cannot overwrite the newer one. It's not changed by the acquisition and the release.
 	// lease_sequence has exactly one row with the lower bound of the version for a newly created lease. The value never decreases,
 	// so the re-created lease never reuses the versions of the deleted one.
 	private const string LeaseSchema = """
@@ -61,6 +62,7 @@ partial class ClusterState {
 	                                     owner_id UHUGEINT NOT NULL,
 	                                     time_to_live BIGINT NOT NULL,
 	                                     metadata BLOB NOT NULL,
+	                                     metadata_revision BIGINT NOT NULL DEFAULT 0,
 	                                   );
 
 	                                   CREATE TABLE lease_sequence (

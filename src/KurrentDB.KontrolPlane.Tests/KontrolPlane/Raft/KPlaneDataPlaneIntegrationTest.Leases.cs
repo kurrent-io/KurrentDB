@@ -34,8 +34,10 @@ partial class KPlaneDataPlaneIntegrationTest {
 			// neither renewal nor metadata update changes the version
 			var renewed = Assert.NotNull(await leases.TryRenewAsync(leaseId, owner1, TestToken));
 			Assert.Equal(acquired.LeaseInfo.Version, renewed.Version);
-			Assert.True(await leases.TryUpdateMetadataAsync(leaseId, owner1, renewed.Version, new byte[] { 4, 5 }, TestToken));
-			Assert.False(await leases.TryUpdateMetadataAsync(leaseId, owner2, renewed.Version, new byte[] { 6 }, TestToken));
+			Assert.Equal(acquired.MetadataRevision + 1L,
+				await leases.TryUpdateMetadataAsync(leaseId, owner1, renewed.Version, acquired.MetadataRevision, new byte[] { 4, 5 }, TestToken));
+			Assert.Null(await leases.TryUpdateMetadataAsync(leaseId, owner2, renewed.Version, acquired.MetadataRevision + 1L,
+				new byte[] { 6 }, TestToken));
 			renewed = Assert.NotNull(await leases.TryRenewAsync(leaseId, owner1, TestToken));
 			Assert.Equal(acquired.LeaseInfo.Version, renewed.Version);
 

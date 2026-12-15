@@ -135,6 +135,9 @@ message AcquireLeaseResponse
   optional LeaseInfo lease = 1;
   bytes metadata = 2;
   bytes kontrollerLeader = 3;
+
+  // The revision of the metadata, expected by the next metadata update
+  int64 metadataRevision = 4;
 }
 
 message RenewLeaseRequest
@@ -158,13 +161,16 @@ message UpdateLeaseMetadataRequest
   // The version of the lease held by the owner. The version is not changed by the update
   int64 version = 3;
   bytes metadata = 4;
+
+  // The metadata revision obtained on the acquisition, or returned by the last successful update
+  int64 expectedMetadataRevision = 5;
 }
 
 message UpdateLeaseMetadataResponse
 {
-  // false if the lease is not held by the owner at the specified version, it's expired,
-  // or the current node is not the leader
-  bool success = 1;
+  // The new metadata revision. Absent if the lease is not held by the owner at the specified version, it's expired,
+  // the metadata revision doesn't match the expected one, or the current node is not the leader
+  optional int64 metadataRevision = 1;
   bytes kontrollerLeader = 2;
 }
 

@@ -16,8 +16,9 @@ namespace KurrentDB.KontrolPlane;
 public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 	private readonly ILeaseProvider _client;
 
-	// The metadata is accessed atomically, because the acquisition and the update can run concurrently with the getter
-	private Atomic<ReadOnlyMemory<byte>> _metadata;
+	// The metadata and its revision are accessed atomically, because the acquisition and the update can run concurrently
+	// with the getters
+	private Atomic<(ReadOnlyMemory<byte> Value, long Revision)> _metadata;
 
 	/// <summary>
 	/// Initializes a new consumer of the lease.
@@ -52,28 +53,38 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 	/// The metadata is obtained on the last successful acquisition, or set by the last successful
 	/// <see cref="TryUpdateMetadataAsync"/>.
 	/// </remarks>
-	public ReadOnlyMemory<byte> Metadata => _metadata.Value;
+	public ReadOnlyMemory<byte> Metadata => _metadata.Value.Value;
+
+	/// <summary>
+	/// Gets the revision of the metadata.
+	/// </summary>
+	/// <remarks>
+	/// The revision is obtained on the last successful acquisition, or returned by the last successful
+	/// <see cref="TryUpdateMetadataAsync"/>. It's expected by the next update.
+	/// </remarks>
+	public long MetadataRevision => _metadata.Value.Revision;
 
 	/// <summary>
 	/// Tries to replace the metadata of the lease held by this consumer.
 	/// </summary>
 	/// <remarks>
-	/// The update is made within the current ownership epoch identified by <see cref="LeaseConsumer.Version"/>.
-	/// It doesn't change the version and doesn't renew the lease. The update can be repeated safely if it fails
-	/// because of the lost response.
+	/// The update is made within the current ownership epoch identified by <see cref="LeaseConsumer.Version"/>,
+	/// at <see cref="MetadataRevision"/>. It doesn't change the version and doesn't renew the lease.
+	/// The updates must not run concurrently. If the outcome of the update is unknown (e.g., it's canceled),
+	/// the same update must be repeated before the next one; otherwise, the next update can be rejected.
 	/// </remarks>
 	/// <param name="metadata">The new metadata. The consumer keeps the reference to it, so it must not be modified in-place.</param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns>
 	/// <see langword="true"/> if the metadata is replaced; <see langword="false"/> if the lease is not held by this consumer,
-	/// or it's expired.
+	/// it's expired, or the metadata revision has been changed by another update.
 	/// </returns>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	public async ValueTask<bool> TryUpdateMetadataAsync(ReadOnlyMemory<byte> metadata, CancellationToken token = default) {
-		if (!await _client.TryUpdateMetadataAsync(LeaseId, OwnerId, Version, metadata, token))
+		if (await _client.TryUpdateMetadataAsync(LeaseId, OwnerId, Version, MetadataRevision, metadata, token) is not { } revision)
 			return false;
 
-		_metadata.Value = metadata;
+		_metadata.Value = (metadata, revision);
 		return true;
 	}
 
@@ -82,7 +93,7 @@ public sealed class KontrolPlaneLeaseConsumer : LeaseConsumer {
 		if (await _client.TryAcquireAsync(LeaseId, OwnerId, token) is not { } result)
 			return null;
 
-		_metadata.Value = result.Metadata;
+		_metadata.Value = (result.Metadata, result.MetadataRevision);
 		return ToAcquisitionResult(result.LeaseInfo);
 	}
 

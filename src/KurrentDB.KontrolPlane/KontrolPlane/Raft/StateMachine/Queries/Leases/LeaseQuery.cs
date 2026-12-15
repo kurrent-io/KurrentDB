@@ -9,7 +9,7 @@ namespace KurrentDB.KontrolPlane.Raft.StateMachine.Queries.Leases;
 
 [StructLayout(LayoutKind.Auto)]
 internal readonly struct LeaseQuery : IQuery<ValueTuple<string>, PersistentLease> {
-	public static ReadOnlySpan<byte> CommandText => "SELECT version, created_at, owner_id, time_to_live, metadata FROM lease WHERE id = $1;"u8;
+	public static ReadOnlySpan<byte> CommandText => "SELECT version, created_at, owner_id, time_to_live, metadata, metadata_revision FROM lease WHERE id = $1;"u8;
 
 	public static StatementBindingResult Bind(in ValueTuple<string> args, PreparedStatement source) => new(source) {
 		args.Item1,
@@ -21,6 +21,7 @@ internal readonly struct LeaseQuery : IQuery<ValueTuple<string>, PersistentLease
 		OwnerId = Unsafe.BitCast<UInt128, Guid>(row.ReadUInt128()),
 		TimeToLive = TimeSpan.FromTicks(row.ReadInt64()),
 		Metadata = row.ReadBlob().Reference.AsSpan().ToArray(),
+		MetadataRevision = row.ReadInt64(),
 	};
 }
 

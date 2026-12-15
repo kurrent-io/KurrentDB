@@ -102,7 +102,8 @@ message ReleaseLease
   int64 expectedVersion = 2;
 }
 
-// Compare-and-set replacement of the metadata of the lease held by the owner at the expected version.
+// Compare-and-set replacement of the metadata of the lease held by the owner at the expected version
+// and the expected metadata revision. The update increments the metadata revision.
 // The version, the owner, and the creation time remain the same, so the update doesn't renew the lease
 message UpdateLeaseMetadata
 {
@@ -110,4 +111,5 @@ message UpdateLeaseMetadata
   bytes ownerId = 2;
   int64 version = 3;
   bytes metadata = 4;
+  int64 expectedMetadataRevision = 5;
 }

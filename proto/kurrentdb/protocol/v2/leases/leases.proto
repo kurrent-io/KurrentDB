@@ -23,7 +23,7 @@ import "google/protobuf/duration.proto";
 // - LEASES_ERROR_LEASES_NOT_SUPPORTED: the server doesn't support leases, e.g., the cluster doesn't use the Kontrol Plane
 // - SERVER_ERROR_ACCESS_DENIED: Create and Delete require the admin or operations role, other methods require an authenticated user
 // - SERVER_ERROR_BAD_REQUEST: the lease name is empty or longer than 1024 characters, the owner identifier is not a valid non-empty UUID,
-//   the fencing token is negative, or the time-to-live is less than the minimum allowed value
+//   the fencing token or the expected metadata revision is negative, or the time-to-live is less than the minimum allowed value
 service LeasesService {
   // Creates a new lease.
   //
@@ -72,11 +72,19 @@ service LeasesService {
   //
   // The update doesn't change the fencing token of the lease and doesn't renew it, so the owner must keep renewing the lease.
   // The fencing token is the one returned by the acquisition. It identifies the ownership epoch, so the update made
-  // within the previous epoch of the same owner is rejected. The request can be repeated safely by the same owner
-  // if the response is lost.
+  // within the previous epoch of the same owner is rejected.
+  //
+  // Within the same epoch, the updates are ordered by the metadata revision. The update is applied only if the metadata
+  // revision equals the expected one, and it increments the revision. So the stale update (e.g., the delayed attempt
+  // of the canceled request) cannot overwrite the newer one. The expected revision is the one returned by the acquisition,
+  // or by the last successful update.
+  //
+  // If the outcome of the update is unknown (e.g., the response is lost, or the request is canceled), the owner must repeat
+  // the same update, with the same metadata and the same expected revision, before making the next one. The repeated update
+  // succeeds and returns the same revision even if the original one has been applied.
   //
   // Fails with LEASES_ERROR_LEASE_NOT_HELD if the lease doesn't exist, it's not held by the specified owner
-  // with the specified fencing token, or it's expired.
+  // with the specified fencing token, it's expired, or the metadata revision doesn't match the expected one.
   rpc UpdateMetadata(UpdateLeaseMetadataRequest) returns (UpdateLeaseMetadataResponse);
 
   // Releases the lease held by the specified owner.
@@ -141,6 +149,9 @@ message AcquireLeaseResponse {
 
   // The metadata associated with the lease.
   bytes metadata = 2;
+
+  // The revision of the metadata. It's expected by the next metadata update.
+  int64 metadata_revision = 3;
 }
 
 message RenewLeaseRequest {
@@ -168,9 +179,14 @@ message UpdateLeaseMetadataRequest {
 
   // The new metadata associated with the lease. Empty metadata clears the current one.
   bytes metadata = 4;
+
+  // The metadata revision returned by the acquisition, or by the last successful update.
+  int64 expected_metadata_revision = 5;
 }
 
 message UpdateLeaseMetadataResponse {
+  // The new revision of the metadata. It's expected by the next metadata update.
+  int64 metadata_revision = 1;
 }
 
 message ReleaseLeaseRequest {

@@ -46,6 +46,7 @@ partial class GrpcKontrollerServer {
 			if (await Leases.TryAcquireAsync(request.LeaseId, request.OwnerId.ToGuid(), context.CancellationToken) is { } result) {
 				response.Lease = new(result.LeaseInfo);
 				response.Metadata = ByteString.CopyFrom(result.Metadata.Span);
+				response.MetadataRevision = result.MetadataRevision;
 			}
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader
@@ -75,14 +76,16 @@ partial class GrpcKontrollerServer {
 	public override async Task<UpdateLeaseMetadataResponse> UpdateLeaseMetadata(UpdateLeaseMetadataRequest request, ServerCallContext context) {
 		var response = new UpdateLeaseMetadataResponse { KontrollerLeader = ByteString.Empty };
 		try {
-			response.Success = await Leases.TryUpdateMetadataAsync(request.LeaseId,
-				request.OwnerId.ToGuid(),
-				request.Version,
-				request.Metadata.Memory,
-				context.CancellationToken);
+			if (await Leases.TryUpdateMetadataAsync(request.LeaseId,
+				    request.OwnerId.ToGuid(),
+				    request.Version,
+				    request.ExpectedMetadataRevision,
+				    request.Metadata.Memory,
+				    context.CancellationToken) is { } revision)
+				response.MetadataRevision = revision;
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader
-			response.Success = false;
+			response.ClearMetadataRevision();
 			response.KontrollerLeader = await GetLeaderAsync(context);
 		} catch (ArgumentException e) {
 			throw InvalidArgument(e);

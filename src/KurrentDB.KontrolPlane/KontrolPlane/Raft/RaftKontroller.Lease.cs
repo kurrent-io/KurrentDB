@@ -87,8 +87,8 @@ partial class RaftKontroller : ILeaseManager {
 			// The observed one cannot be reported instead: the caller doesn't know that the epoch is superseded until
 			// its next renewal, so it can do work based on the metadata of another epoch, accepted by the resources
 			// that haven't seen the newer fencing token. The epoch is over anyway, so the acquisition is reported as failed.
-			return await _leases.TryReadMetadataAsync(leaseId, info.Version, tokenSource.Token) is { } metadata
-				? new(info, metadata)
+			return await _leases.TryReadMetadataAsync(leaseId, info.Version, tokenSource.Token) is (var metadata, var revision)
+				? new(info, metadata, revision)
 				: null;
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
@@ -119,18 +119,20 @@ partial class RaftKontroller : ILeaseManager {
 		}
 	}
 
-	async ValueTask<bool> ILeaseProvider.TryUpdateMetadataAsync(string leaseId,
+	async ValueTask<long?> ILeaseProvider.TryUpdateMetadataAsync(string leaseId,
 		Guid ownerId,
 		long version,
+		long expectedRevision,
 		ReadOnlyMemory<byte> metadata,
 		CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
+		ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
 		if (ownerId == Guid.Empty)
 			throw new ArgumentException("The owner identifier must not be empty", nameof(ownerId));
 
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
-			return await _leases.TryUpdateMetadataAsync(leaseId, ownerId, version, metadata, tokenSource.Token);
+			return await _leases.TryUpdateMetadataAsync(leaseId, ownerId, version, expectedRevision, metadata, tokenSource.Token);
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
 		} catch (OperationCanceledException e) when (e.CausedBy(tokenSource, _lifecycleToken)) {

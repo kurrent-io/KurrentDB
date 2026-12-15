@@ -160,6 +160,7 @@ internal static class ReplicationHelpers {
 		public async ValueTask<bool> UpdateLeaseMetadataAsync(string leaseId,
 			Guid ownerId,
 			long version,
+			long expectedMetadataRevision,
 			ReadOnlyMemory<byte> metadata,
 			CancellationToken token) {
 			var box = new StrongBox<bool>();
@@ -169,6 +170,7 @@ internal static class ReplicationHelpers {
 						OwnerId = ByteString.CopyFrom(ownerId.ToByteArray()),
 						Version = version,
 						Metadata = ByteString.CopyFrom(metadata.Span),
+						ExpectedMetadataRevision = expectedMetadataRevision,
 					})
 					{ Term = raft.Term, Context = box }, token);
 			return box.Value;

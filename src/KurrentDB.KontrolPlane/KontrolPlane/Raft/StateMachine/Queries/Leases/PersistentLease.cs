@@ -13,7 +13,8 @@ internal readonly record struct PersistentLease(
 	DateTimeOffset CreatedAt,
 	Guid OwnerId,
 	TimeSpan TimeToLive,
-	ReadOnlyMemory<byte> Metadata) {
+	ReadOnlyMemory<byte> Metadata,
+	long MetadataRevision) {
 
 	/// <summary>
 	/// Unix timestamp (in milliseconds) of <c>default(DateTimeOffset)</c> that indicates the released lease.

@@ -51,7 +51,8 @@ enum LeasesError {
   // - The lease has been released, or deleted
   // - The lease has been changed concurrently
   // - The metadata update specifies the fencing token of the previous ownership epoch
-  //
+  // - The metadata update specifies the stale metadata revision, e.g., the next update is made before the update
+  //   with the unknown outcome is repeated, or the updates are made concurrently
   // - The repeated release after the lost response
   //
   // Client action: Stop the work protected by the lease, and acquire the lease again.

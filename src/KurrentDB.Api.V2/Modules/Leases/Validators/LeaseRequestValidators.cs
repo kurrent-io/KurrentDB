@@ -70,6 +70,9 @@ class UpdateLeaseMetadataValidator : RequestValidator<UpdateLeaseMetadataRequest
 
 		RuleFor(x => x.FencingToken)
 			.GreaterThanOrEqualTo(0L);
+
+		RuleFor(x => x.ExpectedMetadataRevision)
+			.GreaterThanOrEqualTo(0L);
 	}
 }
 

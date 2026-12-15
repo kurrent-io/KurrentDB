@@ -8,4 +8,8 @@ namespace KurrentDB.KontrolPlane;
 /// </summary>
 /// <param name="LeaseInfo">The information about the lease.</param>
 /// <param name="Metadata">The metadata associated with the lease.</param>
-public readonly record struct LeaseInfoWithMetadata(LeaseInfo LeaseInfo, ReadOnlyMemory<byte> Metadata) : IModelEntity;
+/// <param name="MetadataRevision">
+/// The revision of the metadata. It's expected by <see cref="ILeaseProvider.TryUpdateMetadataAsync"/>.
+/// </param>
+public readonly record struct LeaseInfoWithMetadata(LeaseInfo LeaseInfo, ReadOnlyMemory<byte> Metadata, long MetadataRevision)
+	: IModelEntity;

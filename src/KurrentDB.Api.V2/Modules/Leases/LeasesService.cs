@@ -69,6 +69,7 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 			? new() {
 				Lease = ToLeaseInfo(result.LeaseInfo),
 				Metadata = UnsafeByteOperations.UnsafeWrap(result.Metadata),
+				MetadataRevision = result.MetadataRevision,
 			}
 			: throw ApiErrors.LeaseUnavailable(request.Name);
 	}
@@ -84,11 +85,12 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	public override async Task<UpdateLeaseMetadataResponse> UpdateMetadata(UpdateLeaseMetadataRequest request, ServerCallContext context) {
 		await PrepareAsync(request, UpdateLeaseMetadataValidator.Instance, AcquireOperation, context);
 
-		bool updated;
+		long? revision;
 		try {
-			updated = await _leases.TryUpdateMetadataAsync(request.Name,
+			revision = await _leases.TryUpdateMetadataAsync(request.Name,
 				Guid.Parse(request.OwnerId),
 				request.FencingToken,
+				request.ExpectedMetadataRevision,
 				request.Metadata.Memory,
 				context.CancellationToken);
 		} catch (ArgumentException e) when (e.ParamName is "metadata") {
@@ -96,7 +98,9 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 			throw InvalidRequest<UpdateLeaseMetadataRequest>(nameof(request.Metadata), e.Message);
 		}
 
-		return updated ? new() : throw ApiErrors.LeaseNotHeld(request.Name, request.OwnerId);
+		return revision is { } newRevision
+			? new() { MetadataRevision = newRevision }
+			: throw ApiErrors.LeaseNotHeld(request.Name, request.OwnerId);
 	}
 
 	public override async Task<ReleaseLeaseResponse> Release(ReleaseLeaseRequest request, ServerCallContext context) {

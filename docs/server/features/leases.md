@@ -75,6 +75,16 @@ the metadata to the new owner, and the owner replaces it with `UpdateMetadata`. 
 token returned by `Acquire`, so it fails if the lease has been taken over since then, even by the same owner.
 The release keeps the metadata, so the next owner receives the value written by the previous one.
 
+The metadata also has a revision, which orders the updates made within the same ownership epoch. `Acquire` returns
+the current revision. `UpdateMetadata` requires the expected revision, succeeds only if it matches the current one,
+and returns the new revision, which the owner passes to its next update. A stale update, such as a delayed attempt of
+a request that the owner has already given up on, carries an outdated revision, so it can't overwrite a newer one.
+
+If the outcome of an update is unknown, for example because the request timed out or was canceled, repeat the same
+update, with the same metadata and the same expected revision, before making the next one. The repeated update succeeds
+and returns the new revision whether or not the original attempt was applied. Don't send updates for the same lease
+concurrently: only one of them can succeed, and the others fail with `LEASES_ERROR_LEASE_NOT_HELD`.
+
 Keep the metadata small. The metadata, together with the rest of the request, must fit in a single gRPC message,
 which is limited to 4 MiB.
 
@@ -109,14 +119,16 @@ Then, every instance of the application runs this loop:
 1. Generate an owner identifier when the instance starts.
 2. Call `Acquire`. If it fails with `LEASES_ERROR_LEASE_UNAVAILABLE`, another instance holds the lease: wait
    and try again later.
-3. Read the checkpoint from the returned metadata, and remember the returned fencing token. If the metadata
-   is empty, the subscription has never run, so start it from the beginning.
+3. Read the checkpoint from the returned metadata, and remember the returned fencing token and metadata revision.
+   If the metadata is empty, the subscription has never run, so start it from the beginning.
 4. Start the catch-up subscription from the position after the checkpoint.
 5. While the subscription runs:
    - Call `Renew` periodically, well before the remaining time elapses.
    - After processing a batch of events, or at a regular interval, call `UpdateMetadata` with the
-     position of the last processed event and the fencing token from step 3. Every update is written
-     to the Kontrol Plane's Raft log, so don't save the checkpoint after every event.
+     position of the last processed event, the fencing token from step 3, and the metadata revision returned
+     by the previous update (or by `Acquire` for the first one). If the call times out, repeat it with the same
+     checkpoint and revision before saving the next checkpoint. Every update is written to the Kontrol Plane's
+     Raft log, so don't save the checkpoint after every event.
 6. If `Renew` or `UpdateMetadata` fails with `LEASES_ERROR_LEASE_NOT_HELD`, or the remaining time
    elapses before a renewal succeeds, stop the subscription immediately and go back to step 2.
    Another instance can already be processing the events.
@@ -124,8 +136,9 @@ Then, every instance of the application runs this loop:
    and call `Release`. Another instance can then take over immediately, without waiting for the
    time-to-live to elapse.
 
-The fencing token makes the checkpoint safe: a previous owner that hasn't yet noticed it lost the lease can't
-overwrite the checkpoint, because its `UpdateMetadata` call carries an outdated token.
+The fencing token and the metadata revision make the checkpoint safe: a previous owner that hasn't yet noticed it lost
+the lease can't overwrite the checkpoint, because its `UpdateMetadata` call carries an outdated token, and a delayed
+attempt of an earlier update from the current owner can't move the checkpoint back, because it carries an outdated revision.
 
 The events processed after the last saved checkpoint are processed again by the next owner, so the processing
 is at-least-once. The event handlers must be idempotent, or they must skip the events that have already been processed.

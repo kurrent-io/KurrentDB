@@ -90,8 +90,8 @@ public interface ILeaseProvider {
 	/// <param name="ownerId">The identifier of the owner.</param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns>
-	/// The acquired lease with its metadata; or <see langword="null"/> if the lease doesn't exist, it's held by another owner,
-	/// or it has been changed concurrently.
+	/// The acquired lease with its metadata and the metadata revision; or <see langword="null"/> if the lease doesn't exist,
+	/// it's held by another owner, or it has been changed concurrently.
 	/// </returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
 	/// <exception cref="ArgumentException"><paramref name="ownerId"/> is <see cref="Guid.Empty"/>.</exception>
@@ -124,20 +124,33 @@ public interface ILeaseProvider {
 	/// <remarks>
 	/// The update doesn't change the version of the lease and doesn't renew it. It succeeds only if the lease is held
 	/// by <paramref name="ownerId"/> at <paramref name="version"/>, so the update made within the previous ownership epoch
-	/// of the same owner is rejected. The update can be repeated safely by the same owner if the response is lost.
+	/// of the same owner is rejected. Within the same epoch, the updates are ordered by the metadata revision:
+	/// the update is applied only at <paramref name="expectedRevision"/>, and it increments the revision. So the stale update
+	/// (e.g., the delayed attempt of the canceled request) cannot overwrite the newer one.
+	/// <para>
+	/// The update can be repeated with the same metadata and the same expected revision if its outcome is unknown
+	/// (e.g., the response is lost, or the request is canceled). The repeated update succeeds and returns the same
+	/// revision even if the original one has been applied. The owner must repeat the update with the unknown outcome
+	/// before making the next one; otherwise, the next update can be rejected.
+	/// </para>
 	/// </remarks>
 	/// <param name="leaseId">The identifier of the lease.</param>
 	/// <param name="ownerId">The identifier of the owner.</param>
 	/// <param name="version">The version of the lease obtained on the acquisition.</param>
+	/// <param name="expectedRevision">
+	/// The metadata revision obtained on the acquisition, or returned by the last successful update.
+	/// </param>
 	/// <param name="metadata">The new metadata associated with the lease.</param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns>
-	/// <see langword="true"/> if the metadata is replaced; <see langword="false"/> if the lease doesn't exist,
-	/// it's not held by <paramref name="ownerId"/> at <paramref name="version"/>, or it's expired.
+	/// The new metadata revision; or <see langword="null"/> if the lease doesn't exist,
+	/// it's not held by <paramref name="ownerId"/> at <paramref name="version"/>, it's expired,
+	/// or the metadata revision doesn't match <paramref name="expectedRevision"/>.
 	/// </returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">
-	/// The length of <paramref name="leaseId"/> is greater than <see cref="MaxLeaseIdLength"/>.
+	/// The length of <paramref name="leaseId"/> is greater than <see cref="MaxLeaseIdLength"/>;
+	/// or <paramref name="expectedRevision"/> is negative.
 	/// </exception>
 	/// <exception cref="ArgumentException">
 	/// <paramref name="ownerId"/> is <see cref="Guid.Empty"/>;
@@ -146,8 +159,8 @@ public interface ILeaseProvider {
 	/// </exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
-	ValueTask<bool> TryUpdateMetadataAsync(string leaseId, Guid ownerId, long version, ReadOnlyMemory<byte> metadata,
-		CancellationToken token = default);
+	ValueTask<long?> TryUpdateMetadataAsync(string leaseId, Guid ownerId, long version, long expectedRevision,
+		ReadOnlyMemory<byte> metadata, CancellationToken token = default);
 
 	/// <summary>
 	/// Tries to release the lease held by the specified owner.

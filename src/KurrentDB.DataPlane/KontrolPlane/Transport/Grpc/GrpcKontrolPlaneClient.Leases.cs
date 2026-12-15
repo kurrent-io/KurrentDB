@@ -69,13 +69,15 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		return response.Lease?.ToEntity();
 	}
 
-	async ValueTask<bool> ILeaseProvider.TryUpdateMetadataAsync(string leaseId,
+	async ValueTask<long?> ILeaseProvider.TryUpdateMetadataAsync(string leaseId,
 		Guid ownerId,
 		long version,
+		long expectedRevision,
 		ReadOnlyMemory<byte> metadata,
 		CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 		ArgumentOutOfRangeException.ThrowIfGreaterThan(leaseId.Length, ILeaseProvider.MaxLeaseIdLength, nameof(leaseId));
+		ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
 
 		try {
 			var response = await InvokeOnLeaderAsync(
@@ -84,11 +86,12 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 					OwnerId = ownerId.ToByteString(),
 					Version = version,
 					Metadata = ByteString.CopyFrom(metadata.Span),
+					ExpectedMetadataRevision = expectedRevision,
 				},
 				static (client, request, token) => client.UpdateLeaseMetadataAsync(request, cancellationToken: token),
 				token);
 
-			return response.Success;
+			return response.HasMetadataRevision ? response.MetadataRevision : null;
 		} catch (ArgumentException e) when (IsMessageTooLarge(e)) {
 			throw MetadataTooLarge(e);
 		}

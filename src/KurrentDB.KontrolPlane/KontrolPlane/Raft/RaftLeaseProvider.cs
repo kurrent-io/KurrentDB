@@ -89,22 +89,29 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 	// by the state machine (compare-and-set). The lease can expire after the check, but before the update is applied.
 	// That's harmless: if another owner acquires the lease in the meantime, the version changes and the update fails;
 	// otherwise, the update is the same as the one made just before the expiration.
-	internal async ValueTask<bool> TryUpdateMetadataAsync(string leaseId,
+	// The update is applied at the expected metadata revision only, and it increments the revision, so the stale update
+	// of the same owner within the same epoch is rejected. Returns the new revision; or null if the update is rejected.
+	internal async ValueTask<long?> TryUpdateMetadataAsync(string leaseId,
 		Guid ownerId,
 		long version,
+		long expectedRevision,
 		ReadOnlyMemory<byte> metadata,
 		CancellationToken token)
 		=> await ObserveAsync(leaseId, token) // throws NotLeaderException if the local node is not the leader
-		   && await raft.UpdateLeaseMetadataAsync(leaseId, ownerId, version, metadata, token);
+		   && await raft.UpdateLeaseMetadataAsync(leaseId, ownerId, version, expectedRevision, metadata, token)
+			? expectedRevision + 1L
+			: null;
 
 	// Reads the actual metadata of the lease acquired at the specified version. The metadata observed by the acquisition
 	// can be stale, because the update by the previous owner can be applied between the observation and the acquisition.
 	// The acquisition entry is applied before the acquisition completes, and only the new owner can update the metadata
 	// at the new version, so the metadata read after the acquisition is the actual one at the moment of the acquisition.
+	// The metadata revision is read from the same row, so it matches the metadata.
 	// Returns null if the lease is changed since then (e.g., released or deleted).
-	internal async ValueTask<ReadOnlyMemory<byte>?> TryReadMetadataAsync(string leaseId, long version, CancellationToken token)
-		=> await ReadStateAsync(leaseId, token) is { } leaseState && leaseState.Version == version
-			? leaseState.Metadata
+	internal async ValueTask<(ReadOnlyMemory<byte> Metadata, long Revision)?> TryReadMetadataAsync(string leaseId, long version,
+		CancellationToken token)
+		=> await ReadLeaseAsync(leaseId, token) is { } lease && lease.Version == version
+			? (lease.Metadata, lease.MetadataRevision)
 			: null;
 
 	// Drops the tracking information of the deleted lease. If the operation that has observed the lease
@@ -140,18 +147,23 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 	}
 
 	// Returns null if the lease doesn't exist
-	private async ValueTask<LeaseState<ReadOnlyMemory<byte>>?> ReadStateAsync(string leaseId, CancellationToken token) {
+	private async ValueTask<LeaseState<ReadOnlyMemory<byte>>?> ReadStateAsync(string leaseId, CancellationToken token)
+		=> await ReadLeaseAsync(leaseId, token) is { } lease
+			? new LeaseState<ReadOnlyMemory<byte>> {
+				Version = lease.Version,
+				CreatedAt = lease.CreatedAt,
+				OwnerId = lease.OwnerId,
+				TimeToLive = lease.TimeToLive,
+				Metadata = lease.Metadata,
+			}
+			: null;
+
+	private async ValueTask<PersistentLease?> ReadLeaseAsync(string leaseId, CancellationToken token) {
 		var snapshot = await state.CaptureCurrentStateAsync(token);
 		try {
 			using (snapshot.RentConnection(out var connection)) {
 				return connection.GetLease(leaseId).FirstOrDefault().TryGet(out var lease)
-					? new LeaseState<ReadOnlyMemory<byte>> {
-						Version = lease.Version,
-						CreatedAt = lease.CreatedAt,
-						OwnerId = lease.OwnerId,
-						TimeToLive = lease.TimeToLive,
-						Metadata = lease.Metadata,
-					}
+					? lease
 					: null;
 			}
 		} finally {

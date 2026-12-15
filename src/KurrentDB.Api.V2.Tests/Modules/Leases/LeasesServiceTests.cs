@@ -34,29 +34,41 @@ public class LeasesServiceTests {
 			Metadata = ByteString.CopyFrom(1, 2),
 		}, cancellationToken: ct);
 
-		// acquisition returns the metadata and the fencing token
+		// acquisition returns the metadata, its revision, and the fencing token
 		var acquired = await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct);
 		await Assert.That(acquired.Metadata).IsEqualTo(ByteString.CopyFrom(1, 2));
+		await Assert.That(acquired.MetadataRevision).IsEqualTo(0L);
 		await Assert.That(acquired.Lease.RemainingTime.ToTimeSpan()).IsGreaterThan(TimeSpan.Zero);
 		var token = acquired.Lease.FencingToken;
 
 		// neither renewal nor metadata update changes the fencing token
 		var renewed = await LeasesClient.RenewAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct);
 		await Assert.That(renewed.Lease.FencingToken).IsEqualTo(token);
-		await LeasesClient.UpdateMetadataAsync(new() {
+		var update = new UpdateLeaseMetadataRequest {
 			Name = name,
 			OwnerId = owner1,
 			FencingToken = token,
+			ExpectedMetadataRevision = acquired.MetadataRevision,
 			Metadata = ByteString.CopyFrom(3),
-		}, cancellationToken: ct);
+		};
+		var updated = await LeasesClient.UpdateMetadataAsync(update, cancellationToken: ct);
+		await Assert.That(updated.MetadataRevision).IsEqualTo(1L);
 		renewed = await LeasesClient.RenewAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct);
 		await Assert.That(renewed.Lease.FencingToken).IsEqualTo(token);
 
+		// the repeated update succeeds with the same revision, another update at the stale revision fails
+		updated = await LeasesClient.UpdateMetadataAsync(update, cancellationToken: ct);
+		await Assert.That(updated.MetadataRevision).IsEqualTo(1L);
+		await AssertError(StatusCode.FailedPrecondition,
+			() => LeasesClient.UpdateMetadataAsync(new(update) { Metadata = ByteString.CopyFrom(4) }, cancellationToken: ct).ResponseAsync);
+
 		// the metadata can be updated by the owner with the current fencing token only
 		await AssertError(StatusCode.FailedPrecondition,
-			() => LeasesClient.UpdateMetadataAsync(new() { Name = name, OwnerId = owner2, FencingToken = token }, cancellationToken: ct).ResponseAsync);
+			() => LeasesClient.UpdateMetadataAsync(new() { Name = name, OwnerId = owner2, FencingToken = token, ExpectedMetadataRevision = 1L },
+				cancellationToken: ct).ResponseAsync);
 		await AssertError(StatusCode.FailedPrecondition,
-			() => LeasesClient.UpdateMetadataAsync(new() { Name = name, OwnerId = owner1, FencingToken = token + 1 }, cancellationToken: ct).ResponseAsync);
+			() => LeasesClient.UpdateMetadataAsync(new() { Name = name, OwnerId = owner1, FencingToken = token + 1, ExpectedMetadataRevision = 1L },
+				cancellationToken: ct).ResponseAsync);
 
 		// the lease is held, so another owner cannot acquire it
 		await AssertError(StatusCode.FailedPrecondition,
@@ -66,6 +78,7 @@ public class LeasesServiceTests {
 		await LeasesClient.ReleaseAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct);
 		acquired = await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner2 }, cancellationToken: ct);
 		await Assert.That(acquired.Metadata).IsEqualTo(ByteString.CopyFrom(3));
+		await Assert.That(acquired.MetadataRevision).IsEqualTo(1L);
 		await Assert.That(acquired.Lease.FencingToken).IsGreaterThan(token);
 
 		// the previous owner doesn't hold the lease anymore
@@ -170,6 +183,15 @@ public class LeasesServiceTests {
 				Name = NewLeaseName(),
 				OwnerId = NewOwnerId(),
 				FencingToken = -1L,
+			}, cancellationToken: ct).ResponseAsync);
+
+	[Test]
+	public async ValueTask update_metadata_fails_when_expected_metadata_revision_is_negative(CancellationToken ct) =>
+		await AssertError(StatusCode.InvalidArgument,
+			() => LeasesClient.UpdateMetadataAsync(new() {
+				Name = NewLeaseName(),
+				OwnerId = NewOwnerId(),
+				ExpectedMetadataRevision = -1L,
 			}, cancellationToken: ct).ResponseAsync);
 
 	[Test]

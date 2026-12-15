@@ -5,6 +5,6 @@ namespace KurrentDB.KontrolPlane.Transport.Grpc;
 
 partial class AcquireLeaseResponse : IRedirectableResponse {
 	public LeaseInfoWithMetadata? ToEntity() => Lease?.ToEntity() is { } leaseInfo
-		? new(leaseInfo, Metadata.Memory)
+		? new(leaseInfo, Metadata.Memory, MetadataRevision)
 		: null;
 }

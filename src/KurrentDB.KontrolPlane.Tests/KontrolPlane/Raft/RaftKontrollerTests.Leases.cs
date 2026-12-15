@@ -38,36 +38,39 @@ partial class RaftKontrollerTests {
 		Assert.Equal(acquired.LeaseInfo.Version, renewed.Version);
 		Assert.Equal(commitIndex, _kontroller.GetClusterInfo().LastCommittedEntryIndex);
 
-		// metadata update is replicated, but it doesn't change the version
+		// metadata update is replicated, but it doesn't change the version, it increments the metadata revision
 		byte[] newMetadata = [4, 5];
 		var version = acquired.LeaseInfo.Version;
-		Assert.True(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, newMetadata, TestToken));
+		Assert.Equal(0L, acquired.MetadataRevision);
+		Assert.Equal(1L, await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, 0L, newMetadata, TestToken));
 		Assert.True(_kontroller.GetClusterInfo().LastCommittedEntryIndex > commitIndex);
 		renewed = Assert.NotNull(await Leases.TryRenewAsync(leaseId, owner1, TestToken));
 		Assert.Equal(version, renewed.Version);
 
-		// the repeated update succeeds, the update by another owner or with another version fails
-		Assert.True(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, newMetadata, TestToken));
-		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner2, version, metadata, TestToken));
-		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version - 1L, metadata, TestToken));
-		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version + 1L, metadata, TestToken));
+		// the repeated update succeeds with the same revision, the update by another owner or with another version fails
+		Assert.Equal(1L, await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, 0L, newMetadata, TestToken));
+		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner2, version, 1L, metadata, TestToken));
+		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version - 1L, 1L, metadata, TestToken));
+		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version + 1L, 1L, metadata, TestToken));
 
 		// the release increments the version
 		Assert.Equal(version + 1L, await Leases.TryReleaseAsync(leaseId, owner1, TestToken));
 		Assert.Null(await Leases.TryReleaseAsync(leaseId, owner1, TestToken));
 		Assert.Null(await Leases.TryRenewAsync(leaseId, owner1, TestToken));
-		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, metadata, TestToken));
+		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, 1L, metadata, TestToken));
 
-		// released lease can be acquired immediately, metadata is preserved
+		// released lease can be acquired immediately, metadata and its revision are preserved
 		acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
 		Assert.True(acquired.LeaseInfo.Version > version);
 		Assert.Equal(newMetadata, acquired.Metadata.ToArray());
+		Assert.Equal(1L, acquired.MetadataRevision);
 
 		// the update made within the previous ownership epoch of the same owner is rejected
 		Assert.NotNull(await Leases.TryReleaseAsync(leaseId, owner2, TestToken));
 		var reacquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
-		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner2, acquired.LeaseInfo.Version, metadata, TestToken));
-		Assert.True(await Leases.TryUpdateMetadataAsync(leaseId, owner2, reacquired.LeaseInfo.Version, metadata, TestToken));
+		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner2, acquired.LeaseInfo.Version, 1L, metadata, TestToken));
+		Assert.Equal(2L, await Leases.TryUpdateMetadataAsync(leaseId, owner2, reacquired.LeaseInfo.Version, reacquired.MetadataRevision,
+			metadata, TestToken));
 
 		Assert.True(await Leases.RemoveAsync(leaseId, TestToken));
 		Assert.False(await Leases.RemoveAsync(leaseId, TestToken));
@@ -122,17 +125,52 @@ partial class RaftKontrollerTests {
 		byte[] metadata = [1];
 
 		Assert.True(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
-		var version = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken)).LeaseInfo.Version;
+		var (info, _, revision) = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
+		var version = info.Version;
 
 		// the updates take longer than TTL in total, but none of them extends the lease
 		var deadline = DateTime.UtcNow + ttl * 2;
-		while (DateTime.UtcNow < deadline && await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, metadata, TestToken))
+		while (DateTime.UtcNow < deadline
+		       && await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, revision, metadata, TestToken) is { } newRevision) {
+			revision = newRevision;
 			await Task.Delay(ttl / 5, TestToken);
+		}
 
 		// the expired lease cannot be updated, and it can be taken over
-		Assert.False(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, metadata, TestToken));
+		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, revision, metadata, TestToken));
 		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
 		Assert.Equal(metadata, acquired.Metadata.ToArray());
+	}
+
+	[Fact]
+	public async Task StaleMetadataUpdateIsRejected() {
+		const string leaseId = "lease";
+		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
+		byte[] metadata1 = [1], metadata2 = [2];
+
+		Assert.True(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		var (info, _, revision) = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
+		var version = info.Version;
+
+		var revision1 = Assert.NotNull(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, revision, metadata1, TestToken));
+		var revision2 = Assert.NotNull(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, revision1, metadata2, TestToken));
+		Assert.Equal(revision + 2L, revision2);
+
+		// the delayed attempt of the first update cannot overwrite the newer metadata
+		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, revision, metadata1, TestToken));
+
+		// the repeated second update succeeds with the same revision, another update at the same revision is rejected
+		Assert.Equal(revision2, await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, revision1, metadata2, TestToken));
+		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, revision1, metadata1, TestToken));
+
+		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+			() => Leases.TryUpdateMetadataAsync(leaseId, owner1, version, -1L, metadata1, TestToken).AsTask());
+
+		// the next owner observes the newest metadata
+		Assert.NotNull(await Leases.TryReleaseAsync(leaseId, owner1, TestToken));
+		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		Assert.Equal(metadata2, acquired.Metadata.ToArray());
+		Assert.Equal(revision2, acquired.MetadataRevision);
 	}
 
 	[Fact]
