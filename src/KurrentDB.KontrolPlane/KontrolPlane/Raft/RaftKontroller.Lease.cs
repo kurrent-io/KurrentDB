@@ -83,9 +83,13 @@ partial class RaftKontroller : ILeaseManager {
 				return null;
 
 			// The observed metadata can be stale, see RaftLeaseProvider.TryReadMetadataAsync. If the lease has been changed
-			// after the acquisition, the observed metadata is reported, because the acquisition is superseded anyway
-			var metadata = await _leases.TryReadMetadataAsync(leaseId, info.Version, tokenSource.Token) ?? result.State.Metadata;
-			return new(info, metadata);
+			// after the acquisition (released, deleted, or acquired again), the actual metadata of the acquired epoch is unknown.
+			// The observed one cannot be reported instead: the caller doesn't know that the epoch is superseded until
+			// its next renewal, so it can do work based on the metadata of another epoch, accepted by the resources
+			// that haven't seen the newer fencing token. The epoch is over anyway, so the acquisition is reported as failed.
+			return await _leases.TryReadMetadataAsync(leaseId, info.Version, tokenSource.Token) is { } metadata
+				? new(info, metadata)
+				: null;
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
 		} catch (OperationCanceledException e) when (e.CausedBy(tokenSource, _lifecycleToken)) {
