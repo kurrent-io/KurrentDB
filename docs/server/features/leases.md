@@ -1,0 +1,127 @@
+---
+title: Leases
+order: 8
+---
+
+# Leases
+
+A lease is a named, time-limited lock that the cluster stores. Clients use it to choose a single active
+owner from a group of competing processes: at most one owner holds the lease at a time, and when the
+owner stops renewing it, another process can take it over.
+
+Leases are provided by the [Kontrol Plane](../configuration/kontrol-plane.md). They are available only
+when the Kontrol Plane is enabled. Otherwise, every request fails with `LEASES_ERROR_LEASES_NOT_SUPPORTED`.
+
+::: warning
+The leases API is unstable and can change in future releases.
+:::
+
+## API
+
+Leases are managed through gRPC with `LeasesService`. See the
+[API definition](https://github.com/kurrent-io/KurrentDB/blob/master/proto/kurrentdb/protocol/v2/leases/leases.proto)
+for the full description of every operation and the
+[error details](https://github.com/kurrent-io/KurrentDB/blob/master/proto/kurrentdb/protocol/v2/leases/errors.proto).
+
+| Operation        | Description                                                                          | Permissions             |
+|:-----------------|:-------------------------------------------------------------------------------------|:------------------------|
+| `Create`         | Creates a released lease with the specified time-to-live and initial metadata.        | Admin or Operations     |
+| `Delete`         | Deletes the lease regardless of its owner.                                            | Admin or Operations     |
+| `Acquire`        | Acquires the lease if it's released, expired, or already held by the same owner.       | Any authenticated user  |
+| `Renew`          | Extends the lease held by the owner for another time-to-live period.                  | Any authenticated user  |
+| `UpdateMetadata` | Replaces the metadata of the lease held by the owner.                                 | Any authenticated user  |
+| `Release`        | Releases the lease, so another owner can acquire it immediately.                      | Any authenticated user  |
+
+A lease must be created before it can be acquired. Usually, it's created once, when the application is deployed.
+
+### Owners
+
+Every request that acts on behalf of an owner carries the owner identifier, which must be a UUID. Each process
+that competes for the lease must use its own identifier. The identifier is not tied to the user that sends
+the request.
+
+### Time-to-live
+
+The time-to-live is set when the lease is created. The owner must renew the lease before the time-to-live elapses.
+Otherwise, the lease expires and another owner can acquire it.
+
+`Acquire` and `Renew` return the remaining time of the lease. The owner must measure it from the moment
+it sent the request, not from the moment it received the response, so the owner always considers the lease expired
+no later than the server does. Renew the lease well before the remaining time elapses, for example after a third of it.
+
+The minimum time-to-live is 700 ms with the default settings, and it depends on the
+[Kontrol Plane timeouts](../configuration/kontrol-plane.md#leases). `Create` rejects a smaller value with
+`SERVER_ERROR_BAD_REQUEST`, and the error message states the minimum.
+
+### Fencing token
+
+Every acquisition and every release increments the fencing token of the lease, so the token identifies
+the ownership epoch. The renewal and the metadata update don't change it. The token never decreases, even if the lease
+is deleted and re-created.
+
+The owner passes the token returned by `Acquire` to the resources protected by the lease. A resource that remembers
+the highest token it has seen can reject the requests of a previous owner, which might still be running because it hasn't
+noticed that its lease has expired.
+
+### Metadata
+
+A lease carries metadata: an arbitrary binary value that the client encodes in any format. `Acquire` returns
+the metadata to the new owner, and the owner replaces it with `UpdateMetadata`. The update requires the fencing
+token returned by `Acquire`, so it fails if the lease has been taken over since then, even by the same owner.
+The release keeps the metadata, so the next owner receives the value written by the previous one.
+
+Keep the metadata small. The metadata, together with the rest of the request, must fit in a single gRPC message,
+which is limited to 4 MiB.
+
+## Scalability
+
+Only the operations that change the state of the lease are written to the Kontrol Plane's Raft log: creation,
+deletion, acquisition, release, and the metadata update. The renewal, which is the most frequent operation,
+is not. The Kontrol Plane leader tracks renewals in memory and confirms them with the regular Raft heartbeats,
+so concurrent renewals share the same confirmation round, and they don't cause any disk writes.
+
+As a result, the number of leases is limited by how often their owners acquire them and update their metadata,
+rather than by how often they renew them. A cluster can serve hundreds of leases that are renewed every few seconds.
+
+Because the renewals are tracked in memory, a new Kontrol Plane leader doesn't know when each lease was last renewed.
+It restarts the time-to-live of every held lease instead. This never shortens a lease, but a lease whose owner has
+stopped can take up to one more time-to-live period to become available after a Kontrol Plane leader change.
+
+## Example: fault-tolerant catch-up subscriptions
+
+A catch-up subscription processes events in order, from a position that the client chooses. Running it in
+a single process makes the processing a single point of failure, but running it in several processes at once
+processes every event several times. A lease solves this: several instances of the application compete for
+the lease, and only the owner runs the subscription. The lease metadata stores the checkpoint, the position of
+the last processed event, so the next owner resumes where the previous one stopped.
+
+The checkpoint is a stream revision when you subscribe to a stream, or a log position when you subscribe to `$all`.
+The checkpoint format is up to the application, for example a 64-bit integer, or a pair of integers for a log position.
+
+Create the lease once, with empty metadata and a time-to-live of several seconds, for example `orders-processor`.
+Then, every instance of the application runs this loop:
+
+1. Generate an owner identifier when the instance starts.
+2. Call `Acquire`. If it fails with `LEASES_ERROR_LEASE_UNAVAILABLE`, another instance holds the lease: wait
+   and try again later.
+3. Read the checkpoint from the returned metadata, and remember the returned fencing token. If the metadata
+   is empty, the subscription has never run, so start it from the beginning.
+4. Start the catch-up subscription from the position after the checkpoint.
+5. While the subscription runs:
+   - Call `Renew` periodically, well before the remaining time elapses.
+   - After processing a batch of events, or at a regular interval, call `UpdateMetadata` with the
+     position of the last processed event and the fencing token from step 3. Every update is written
+     to the Kontrol Plane's Raft log, so don't save the checkpoint after every event.
+6. If `Renew` or `UpdateMetadata` fails with `LEASES_ERROR_LEASE_NOT_HELD`, or the remaining time
+   elapses before a renewal succeeds, stop the subscription immediately and go back to step 2.
+   Another instance can already be processing the events.
+7. When the instance shuts down, stop the subscription, save the final checkpoint with `UpdateMetadata`,
+   and call `Release`. Another instance can then take over immediately, without waiting for the
+   time-to-live to elapse.
+
+The fencing token makes the checkpoint safe: a previous owner that hasn't yet noticed it lost the lease can't
+overwrite the checkpoint, because its `UpdateMetadata` call carries an outdated token.
+
+The events processed after the last saved checkpoint are processed again by the next owner, so the processing
+is at-least-once. Make the event handlers idempotent, or pass the fencing token to the systems they write to,
+so they can reject the writes of a previous owner.

@@ -11,7 +11,7 @@ In 26.2, we have introduced an alternative: The `Kontrol Plane`. The Kontrol Pla
 
 Enabling the Kontrol Plane does not affect the clients, the gossip or replication mechanisms, or the log format, so you can enable it with minimal disruption, and can disable it again afterwards. In 26.2 enabling or disabling the Kontrol Plane requires downtime as the nodes restart. Re-enabling it starts a fresh Kontrol Plane, see [Storage](#storage).
 
-The Kontrol Plane is a significant step in our strategy to support multiple databases and also to store distributed but ephemeral or mutable data such as distributed leases and checkpoints.
+The Kontrol Plane is a significant step in our strategy to support multiple databases and to store distributed but ephemeral or mutable data. It provides [distributed leases](../features/leases.md), which clients use to elect a single active owner among their processes, for example to run fault-tolerant catch-up subscriptions. Leases are available only when the Kontrol Plane is enabled, see [Leases](#leases).
 
 ## Quick start example configuration
 
@@ -143,6 +143,20 @@ leadership.
 `KontrolPlaneAppointmentTimeoutMs` controls database failover. An appointed database leader
 renews its appointment at half this interval; if the Kontrol Plane sees no renewal within it, it
 appoints someone else.
+
+## Leases
+
+The Kontrol Plane stores the [leases](../features/leases.md). Every Data Plane node, including read-only replicas,
+serves the leases API on its regular HTTP port and passes the requests to the Kontrol Plane leader. When the Kontrol Plane
+is not enabled, the leases API fails with `LEASES_ERROR_LEASES_NOT_SUPPORTED`.
+
+The Kontrol Plane leader confirms a renewal with its next Raft heartbeat round, so the time-to-live of a lease
+can't be shorter than that round takes. The minimum is 700 ms with the default settings. It grows with
+`KontrolPlaneLowerElectionTimeoutMs`, and with `KontrolPlaneAppointmentTimeoutMs` if that is smaller than the lower
+election timeout.
+
+Turning the Kontrol Plane off and on again starts a fresh Kontrol Plane, so the leases must be created again,
+see [Storage](#storage).
 
 ## Storage
 
