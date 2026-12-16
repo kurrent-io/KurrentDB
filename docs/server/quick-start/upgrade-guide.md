@@ -11,11 +11,11 @@ As part of this rebrand, EventStoreDB has been renamed to KurrentDB, with the fi
 
 Read more about the rebrand in the [rebrand FAQ](https://www.kurrent.io/blog/kurrent-re-brand-faq).
 
-Packages for KurrentDB are still hosted on [Cloudsmith](https://cloudsmith.io/~eventstore), in the following repositories:
+Packages for KurrentDB are hosted on `packages.kurrent.io`, in the following repositories:
 
-* [kurrent-lts](https://cloudsmith.io/~eventstore/repos/kurrent-lts) containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.
-* [kurrent-latest](https://cloudsmith.io/~eventstore/repos/kurrent-latest) containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) packages.
-* [kurrent-preview](https://cloudsmith.io/~eventstore/repos/kurrent-preview) containing non-production preview packages.
+* `kurrent-lts` containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.
+* `kurrent-latest` containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) packages.
+* `kurrent-preview` containing non-production preview packages.
 
 Packages are available for [Ubuntu/Debian](./installation.md#ubuntu-debian-packages), [RedHat](./installation.md#redhat-packages), [Docker](./installation.md#docker), and [NuGet](./installation.md#nuget).
 
