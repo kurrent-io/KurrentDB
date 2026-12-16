@@ -17,8 +17,8 @@ namespace KurrentDB.KontrolPlane;
 public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 	private readonly ILeaseProvider _client;
 
-	// The metadata and its revision are accessed atomically, because the acquisition and the update can run concurrently
-	// with the getters
+	// The metadata, its revision, and the version of the acquisition that has obtained them are accessed atomically,
+	// because the acquisition and the update can run concurrently with the getters and with each other
 	private Atomic<MetadataWithRevision> _metadata;
 
 	/// <summary>
@@ -79,13 +79,20 @@ public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 	/// <returns>
 	/// <see langword="true"/> if the metadata is replaced; <see langword="false"/> if the lease is not held by this consumer,
 	/// it's expired, or the metadata revision has been changed by another update.
+	/// If the lease is acquired again while the update is in flight, <see cref="Metadata"/> and <see cref="MetadataRevision"/>
+	/// keep the values obtained by that acquisition.
 	/// </returns>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	public async ValueTask<bool> TryUpdateMetadataAsync(ReadOnlyMemory<byte> metadata, CancellationToken token = default) {
-		if (await _client.TryUpdateMetadataAsync(LeaseId, OwnerId, Version, MetadataRevision, metadata, token) is not { } revision)
+		// The version and the revision are taken from the same snapshot, so they always refer to the same acquisition
+		var expected = _metadata.Value;
+		if (await _client.TryUpdateMetadataAsync(LeaseId, OwnerId, expected.Version, expected.Revision, metadata, token)
+		    is not { } revision)
 			return false;
 
-		_metadata.Value = new(metadata, revision);
+		// The response can be delayed until the lease is taken over and acquired again by this consumer. Then the cached
+		// metadata is newer than the update (e.g., written by another owner in the meantime), so it must not be replaced
+		_metadata.CompareAndSet(expected, new(metadata, revision, expected.Version));
 		return true;
 	}
 
@@ -94,7 +101,7 @@ public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 		if (await _client.TryAcquireAsync(LeaseId, OwnerId, token) is not { } result)
 			return null;
 
-		_metadata.Value = new(result.Metadata, result.MetadataRevision);
+		_metadata.Value = new(result.Metadata, result.MetadataRevision, result.LeaseInfo.Version);
 		return ToAcquisitionResult(result.LeaseInfo);
 	}
 
@@ -120,11 +127,18 @@ public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 	};
 
 	[StructLayout(LayoutKind.Auto)]
-	private readonly struct MetadataWithRevision(in ReadOnlyMemory<byte> value, long revision)
+	private readonly record struct MetadataWithRevision
 		: Atomic<MetadataWithRevision>.IFieldReference<long>,
 			Atomic<MetadataWithRevision>.IFieldReference<ReadOnlyMemory<byte>> {
-		public readonly ReadOnlyMemory<byte> Value = value;
-		public readonly long Revision = revision;
+		public readonly ReadOnlyMemory<byte> Value;
+		public readonly long Revision;
+		public readonly long Version; // the version of the acquisition that has obtained the metadata
+
+		public MetadataWithRevision(in ReadOnlyMemory<byte> value, long revision, long version) {
+			Value = value;
+			Revision = revision;
+			Version = version;
+		}
 
 		static ref readonly long Atomic<MetadataWithRevision>.IFieldReference<long>.GetReference(
 			in MetadataWithRevision value)
