@@ -86,14 +86,23 @@ public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 	public async ValueTask<bool> TryUpdateMetadataAsync(ReadOnlyMemory<byte> metadata, CancellationToken token = default) {
 		// The version and the revision are taken from the same snapshot, so they always refer to the same acquisition
 		var expected = _metadata.Value;
-		if (await _client.TryUpdateMetadataAsync(LeaseId, OwnerId, expected.Version, expected.Revision, metadata, token)
+		if (await _client.TryUpdateMetadataAsync(LeaseId, OwnerId, expected.FencingToken, expected.Revision, metadata, token)
 		    is not { } revision)
 			return false;
 
 		// The response can be delayed until the lease is taken over and acquired again by this consumer. Then the cached
 		// metadata is newer than the update (e.g., written by another owner in the meantime), so it must not be replaced
-		_metadata.CompareAndSet(expected, new(metadata, revision, expected.Version));
+		unsafe {
+			_metadata.CompareAndSet(&AreSame,
+				expected,
+				new(metadata, revision, expected.FencingToken));
+		}
+
 		return true;
+
+		// The version and the revision identify the metadata, because the revision is unique within the ownership epoch
+		static bool AreSame(in MetadataWithRevision x, in MetadataWithRevision y)
+			=> x.FencingToken == y.FencingToken && x.Revision == y.Revision;
 	}
 
 	/// <inheritdoc/>
@@ -127,18 +136,12 @@ public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 	};
 
 	[StructLayout(LayoutKind.Auto)]
-	private readonly record struct MetadataWithRevision
+	private readonly struct MetadataWithRevision(in ReadOnlyMemory<byte> value, long revision, long fencingToken)
 		: Atomic<MetadataWithRevision>.IFieldReference<long>,
 			Atomic<MetadataWithRevision>.IFieldReference<ReadOnlyMemory<byte>> {
-		public readonly ReadOnlyMemory<byte> Value;
-		public readonly long Revision;
-		public readonly long Version; // the version of the acquisition that has obtained the metadata
-
-		public MetadataWithRevision(in ReadOnlyMemory<byte> value, long revision, long version) {
-			Value = value;
-			Revision = revision;
-			Version = version;
-		}
+		public readonly ReadOnlyMemory<byte> Value = value;
+		public readonly long Revision = revision;
+		public readonly long FencingToken = fencingToken; // the version of the acquisition that has obtained the metadata
 
 		static ref readonly long Atomic<MetadataWithRevision>.IFieldReference<long>.GetReference(
 			in MetadataWithRevision value)
