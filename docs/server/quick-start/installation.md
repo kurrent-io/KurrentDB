@@ -48,27 +48,27 @@ For most features that require a license, KurrentDB will not start if the featur
 
 ## Package repositories
 
-Packages for KurrentDB are hosted on [Cloudsmith](https://cloudsmith.io/~eventstore), in the following repositories:
+Packages for KurrentDB are hosted on `packages.kurrent.io`, in the following repositories:
 
-<!--* [kurrent-lts](https://cloudsmith.io/~eventstore/repos/kurrent-lts) containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.-->
-* [kurrent-latest](https://cloudsmith.io/~eventstore/repos/kurrent-latest) containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) packages.
-* [kurrent-preview](https://cloudsmith.io/~eventstore/repos/kurrent-preview) containing non-production preview packages.
+<!--* `kurrent-lts` containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.-->
+* `kurrent-latest` containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) packages.
+* `kurrent-preview` containing non-production preview packages.
 
 ## Linux
 
-KurrentDB has pre-built packages available on Cloudsmith for RedHat or Debian-based distributions.
+KurrentDB has pre-built packages available for RedHat or Debian-based distributions.
 The name of the KurrentDB package is `kurrentdb`.
 
 ### Ubuntu/Debian packages
 
 Debian packages can be found in the following repositories:
 
-<!--* [kurrent-lts](https://cloudsmith.io/~eventstore/repos/kurrent-lts/packages/?q=format%3Adeb+name%3Akurrentdb) containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.-->
-* [kurrent-latest](https://cloudsmith.io/~eventstore/repos/kurrent-latest/packages/?q=format%3Adeb+name%3Akurrentdb) containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) packages.
-* [kurrent-preview](https://cloudsmith.io/~eventstore/repos/kurrent-preview/packages/?q=format%3Adeb+name%3Akurrentdb) containing non-production preview packages.
+<!--* `kurrent-lts` containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.-->
+* `kurrent-latest` containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) packages.
+* `kurrent-preview` containing non-production preview packages.
 
 #### Distribution setup
-To install packages, you can quickly set up the repository automatically (recommended):
+To install packages, you can quickly set up the repository automatically:
 
 ::: tabs
 @tab kurrent-latest
@@ -90,34 +90,6 @@ curl -1sLf \
   | sudo -E bash
 ```
 :::
-
-If you need to force a specific distribution, release/version, architecture, or component (if supported), you can also do that (e.g. if your system is compatible but not identical):
-
-::: tabs
-@tab kurrent-latest
-```bash
-curl -1sLf \
-  'https://packages.kurrent.io/public/kurrent-latest/setup.deb.sh' \
-  | sudo -E distro=DISTRO codename=CODENAME arch=ARCH component=COMPONENT bash
-```
-<!--@tab kurrent-lts
-```bash
-curl -1sLf \
-  'https://packages.kurrent.io/public/kurrent-lts/setup.deb.sh' \
-  | sudo -E distro=DISTRO codename=CODENAME arch=ARCH component=COMPONENT bash
-```-->
-@tab kurrent-preview
-```bash
-curl -1sLf \
-  'https://packages.kurrent.io/public/kurrent-preview/setup.deb.sh' \
-  | sudo -E distro=DISTRO codename=CODENAME arch=ARCH component=COMPONENT bash
-```
-:::
-
-Alternatively, you can find instructions to manually configure it yourself on Cloudsmith:
-<!--* [kurrent-lts](https://cloudsmith.io/~eventstore/repos/kurrent-lts/setup/#formats-deb)-->
-* [kurrent-latest](https://cloudsmith.io/~eventstore/repos/kurrent-latest/setup/#formats-deb)
-* [kurrent-preview](https://cloudsmith.io/~eventstore/repos/kurrent-preview/setup/#formats-deb)
 
 #### Install with apt-get
 
@@ -145,13 +117,13 @@ apt-get purge kurrentdb
 
 RedHat packages can be found in the following repositories:
 
-<!--* [kurrent-lts](https://cloudsmith.io/~eventstore/repos/kurrent-lts/packages/?q=format%3Arpm+name%3Akurrentdb) containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.-->
-* [kurrent-latest](https://cloudsmith.io/~eventstore/repos/kurrent-latest/packages/?q=format%3Arpm+name%3Akurrentdb) containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) packages.
-* [kurrent-preview](https://cloudsmith.io/~eventstore/repos/kurrent-preview/packages/?q=format%3Arpm+name%3Akurrentdb) containing non-production preview packages.
+<!--* `kurrent-lts` containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.-->
+* `kurrent-latest` containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) packages.
+* `kurrent-preview` containing non-production preview packages.
 
 #### Distribution setup
 
-To install packages, you can quickly set up the repository automatically (recommended):
+To install packages, you can quickly set up the repository automatically:
 
 ::: tabs
 @tab kurrent-latest
@@ -173,34 +145,6 @@ curl -1sLf \
   | sudo -E bash
 ```
 :::
-
-If you need to force a specific distribution, release/version, or architecture, you can also do that (e.g. if your system is compatible but not identical):
-
-::: tabs
-@tab kurrent-latest
-```bash
-curl -1sLf \
-  'https://packages.kurrent.io/public/kurrent-latest/setup.rpm.sh' \
-  | sudo -E distro=DISTRO codename=CODENAME arch=ARCH bash
-```
-<!--@tab kurrent-lts
-```bash
-curl -1sLf \
-  'https://packages.kurrent.io/public/kurrent-lts/setup.rpm.sh' \
-  | sudo -E distro=DISTRO codename=CODENAME arch=ARCH bash
-```-->
-@tab kurrent-preview
-```bash
-curl -1sLf \
-  'https://packages.kurrent.io/public/kurrent-preview/setup.rpm.sh' \
-  | sudo -E distro=DISTRO codename=CODENAME arch=ARCH bash
-```
-:::
-
-Alternatively, you can find instructions to manually configure it yourself on Cloudsmith:
-<!--* [kurrent-lts](https://cloudsmith.io/~eventstore/repos/kurrent-lts/setup/#formats-rpm).-->
-* [kurrent-latest](https://cloudsmith.io/~eventstore/repos/kurrent-latest/setup/#formats-rpm).
-* [kurrent-preview](https://cloudsmith.io/~eventstore/repos/kurrent-preview/setup/#formats-rpm).
 
 #### Install with yum
 
@@ -309,11 +253,11 @@ cases to try out the product and for local development purposes.
 It's also possible to run a three-node cluster with or without SSL using Docker Compose. Such a setup is
 closer to what you'd run in production.
 
-KurrentDB Docker images are hosted in the following registries:
+KurrentDB Docker images are hosted on `docker.kurrent.io`, in the following registries:
 
-<!--* [kurrent-lts](https://cloudsmith.io/~eventstore/repos/kurrent-lts/packages/?q=format%3Adocker+name%3Akurrentdb) containing only production-ready [LTS](../release-schedule/#long-term-support-releases) containers.-->
-* [kurrent-latest](https://cloudsmith.io/~eventstore/repos/kurrent-latest/packages/?q=format%3Adocker+name%3Akurrentdb) containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) containers.
-* [kurrent-preview](https://cloudsmith.io/~eventstore/repos/kurrent-preview/packages/?q=format%3Adocker+name%3Akurrentdb) containing non-production preview containers.
+<!--* `kurrent-lts` containing only production-ready [LTS](../release-schedule/#long-term-support-releases) containers.-->
+* `kurrent-latest` containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) containers.
+* `kurrent-preview` containing non-production preview containers.
 
 ### Run with Docker
 
