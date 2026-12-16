@@ -95,6 +95,10 @@ curl -1sLf \
 ```
 :::
 
+::: note
+The package signing key changed on 15 December 2026. If you set up the repository before then, `apt-get update` fails with a `NO_PUBKEY E37CEF614246F899` error, and new versions are not available. To fix this, run the setup command above again.
+:::
+
 #### Install with apt-get
 
 Install the package:
@@ -148,6 +152,10 @@ curl -1sLf \
   'https://packages.kurrent.io/public/kurrent-preview/setup.rpm.sh' \
   | sudo -E bash
 ```
+:::
+
+::: note
+The package signing key changed on 15 December 2026. If you set up the repository before then, `yum` asks you to accept the new key, which has the fingerprint `F2A5 5ECC 8643 7887 F40D 688E E37C EF61 4246 F899`.
 :::
 
 #### Install with yum
