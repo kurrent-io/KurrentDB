@@ -79,7 +79,8 @@ the tokens, reset them as follows:
    the database nodes isn't enough: the owners are client processes, and an owner that acquired the lease before
    the reset keeps its token. If the resource accepted that token after the reset, it would reject the lower tokens
    of the new owners.
-2. Reset the tokens remembered by the resources.
+2. Wait until the resources have processed or discarded every request that the owners sent before they were stopped,
+   such as a request still in transit or queued, for the same reason. Then reset the tokens remembered by the resources.
 3. Create the leases again, then start the owners, so they acquire the leases and get new tokens before they write.
 
 `UpdateMetadata` and `Release` require the token returned by `Acquire`, and they act on that ownership epoch only.
