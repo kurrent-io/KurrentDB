@@ -9,9 +9,10 @@ namespace KurrentDB.KontrolPlane;
 /// <remarks>
 /// The lease must be created explicitly by <see cref="TryAddAsync"/> before it can be acquired.
 /// At most one owner holds the lease at a time. The owner is identified by <see cref="Guid"/> that must be unique
-/// across all the consumers of the lease. Acquisition, renewal, and release don't require the actual version of the lease,
-/// so these operations can be repeated safely by the same owner if the response is lost. The repeated creation, deletion,
-/// or release can report <see langword="false"/> if the first attempt has succeeded.
+/// across all the consumers of the lease. Acquisition and renewal don't require the actual version of the lease,
+/// so these operations can be repeated safely by the same owner if the response is lost. The metadata update and the release
+/// require the version returned by the acquisition, so their repeated requests cannot affect the next ownership epoch
+/// of the same owner. The repeated creation, deletion, or release can report the failure if the first attempt has succeeded.
 /// <para>
 /// <see cref="LeaseInfo.Version"/> is incremented by every acquisition and release, so it identifies the ownership epoch
 /// and can be used as a fencing token. The renewal and the metadata update don't change the version.
@@ -187,17 +188,21 @@ public interface ILeaseProvider {
 	/// The released lease can be acquired by another owner immediately, without waiting for its time-to-live.
 	/// The expired lease can be released by its last owner if it's not yet acquired by another owner.
 	/// The release increments the version of the lease and preserves its metadata.
+	/// Only the ownership epoch identified by <paramref name="version"/> is released, so the repeated request
+	/// (e.g., if the response is lost) cannot release the lease acquired again by the same owner after the original request.
 	/// </remarks>
 	/// <param name="leaseId">The identifier of the lease.</param>
 	/// <param name="ownerId">The identifier of the owner.</param>
+	/// <param name="version">The version of the lease returned by the acquisition.</param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns>
 	/// The version of the released lease; or <see langword="null"/> if the lease doesn't exist,
-	/// it's not held by <paramref name="ownerId"/>, or it has been changed concurrently.
+	/// it's not held by <paramref name="ownerId"/> at <paramref name="version"/>, or it has been changed concurrently.
 	/// </returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
 	/// <exception cref="ArgumentException"><paramref name="ownerId"/> is <see cref="Guid.Empty"/>.</exception>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="version"/> is negative.</exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
-	ValueTask<long?> TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token = default);
+	ValueTask<long?> TryReleaseAsync(string leaseId, Guid ownerId, long version, CancellationToken token = default);
 }

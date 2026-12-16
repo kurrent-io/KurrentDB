@@ -101,9 +101,13 @@ service LeasesService {
   // The expired lease can be released by its last owner if it's not yet acquired by another owner.
   // The release increments the fencing token of the lease and preserves its metadata.
   //
-  // Fails with LEASES_ERROR_LEASE_NOT_HELD if the lease doesn't exist, it's not held by the specified owner,
-  // or it has been changed concurrently. If the response is lost, the repeated request fails with
-  // LEASES_ERROR_LEASE_NOT_HELD even though the first attempt has succeeded.
+  // The request requires the fencing token returned by the acquisition, and only that ownership epoch is released.
+  // So, if the response is lost, the request can be repeated safely: it cannot release the lease acquired again
+  // by the same owner after the original request.
+  //
+  // Fails with LEASES_ERROR_LEASE_NOT_HELD if the lease doesn't exist, it's not held by the specified owner
+  // with the specified fencing token, or it has been changed concurrently. If the response is lost, the repeated request
+  // fails with LEASES_ERROR_LEASE_NOT_HELD even though the first attempt has succeeded.
   rpc Release(ReleaseLeaseRequest) returns (ReleaseLeaseResponse);
 }
 
@@ -208,6 +212,9 @@ message ReleaseLeaseRequest {
 
   // The identifier of the owner (must be a valid UUID/GUID).
   string owner_id = 2;
+
+  // The fencing token of the lease returned by the acquisition.
+  int64 fencing_token = 3;
 }
 
 message ReleaseLeaseResponse {

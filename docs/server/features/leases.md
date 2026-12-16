@@ -30,7 +30,7 @@ for the full description of every operation and the
 | `Acquire`        | Acquires the lease if it's released, expired, or already held by the same owner.       | Any authenticated user  |
 | `Renew`          | Extends the lease held by the owner for another time-to-live period.                  | Any authenticated user  |
 | `UpdateMetadata` | Replaces the metadata of the lease held by the owner.                                 | Any authenticated user  |
-| `Release`        | Releases the lease, so another owner can acquire it immediately.                      | Any authenticated user  |
+| `Release`        | Releases the lease held by the owner, so another owner can acquire it immediately.     | Any authenticated user  |
 
 A lease must be created before it can be acquired. Usually, it's created once, when the application is deployed.
 
@@ -74,6 +74,11 @@ This guarantee holds within the lifetime of the Kontrol Plane state only. Turnin
 starts a fresh Kontrol Plane (see [Storage](../configuration/kontrol-plane.md#storage)), and the tokens start again,
 so they can be lower than, or equal to, the tokens issued before. If the resources protected by the lease remember
 the tokens, reset them together with the Kontrol Plane.
+
+`UpdateMetadata` and `Release` require the token returned by `Acquire`, and they act on that ownership epoch only.
+So a delayed or repeated `Release` can't release the lease that the same owner has acquired again since then.
+If the response to `Release` is lost, repeat the request. It fails with `LEASES_ERROR_LEASE_NOT_HELD` if the first attempt
+succeeded, and either way the owner no longer holds the lease.
 
 The owner passes the token returned by `Acquire` to the resources protected by the lease. A resource that remembers
 the highest token it has seen can reject the requests of a previous owner, which might still be running because it hasn't
@@ -144,7 +149,7 @@ Then, every instance of the application runs this loop:
    elapses before a renewal succeeds, stop the subscription immediately and go back to step 2.
    Another instance can already be processing the events.
 7. When the instance shuts down, stop the subscription, save the final checkpoint with `UpdateMetadata`,
-   and call `Release`. Another instance can then take over immediately, without waiting for the
+   and call `Release` with the fencing token from step 3. Another instance can then take over immediately, without waiting for the
    time-to-live to elapse.
 
 The fencing token and the metadata revision make the checkpoint safe: a previous owner that hasn't yet noticed it lost

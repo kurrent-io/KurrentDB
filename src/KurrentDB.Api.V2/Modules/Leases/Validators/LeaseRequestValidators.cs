@@ -89,5 +89,8 @@ class ReleaseLeaseValidator : RequestValidator<ReleaseLeaseRequest> {
 
 		RuleFor(x => x.OwnerId)
 			.SetValidator(OwnerIdValidator.Instance);
+
+		RuleFor(x => x.FencingToken)
+			.GreaterThanOrEqualTo(0L);
 	}
 }

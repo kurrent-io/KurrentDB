@@ -181,11 +181,14 @@ message ReleaseLeaseRequest
 {
   string leaseId = 1;
   bytes ownerId = 2;
+
+  // The version of the lease held by the owner. Only that ownership epoch is released
+  int64 version = 3;
 }
 
 message ReleaseLeaseResponse
 {
-  // The version of the released lease; or absent if the lease is not held by the owner,
+  // The version of the released lease; or absent if the lease is not held by the owner at the specified version,
   // or the current node is not the leader
   optional int64 version = 1;
   bytes kontrollerLeader = 2;

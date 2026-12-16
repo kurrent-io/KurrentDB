@@ -112,11 +112,13 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 	private static ArgumentException MetadataTooLarge(ArgumentException e)
 		=> new(e.Message, "metadata", e.InnerException);
 
-	async ValueTask<long?> ILeaseProvider.TryReleaseAsync(string leaseId, Guid ownerId, CancellationToken token) {
+	async ValueTask<long?> ILeaseProvider.TryReleaseAsync(string leaseId, Guid ownerId, long version, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
+		ArgumentOutOfRangeException.ThrowIfNegative(version);
 
+		// The version binds the repeated request to the original ownership epoch, so the retry cannot release the next one
 		var response = await InvokeOnLeaderAsync(
-			new ReleaseLeaseRequest { LeaseId = leaseId, OwnerId = ownerId.ToByteString() },
+			new ReleaseLeaseRequest { LeaseId = leaseId, OwnerId = ownerId.ToByteString(), Version = version },
 			static (client, request, token) => client.ReleaseLeaseAsync(request, cancellationToken: token),
 			token);
 

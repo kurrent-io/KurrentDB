@@ -107,10 +107,11 @@ public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 	}
 
 	/// <inheritdoc/>
-	// The version is reported by the provider, because the known version can be stale, e.g., if the repeated acquisition
-	// by the same owner has succeeded, but its response is not received because of the cancellation
+	// Only the known ownership epoch is released, so the repeated request cannot release the next epoch of the same owner.
+	// The known version can be stale, e.g., if the repeated acquisition has succeeded, but its response is not received
+	// because of the cancellation. Then the release fails, and the lease is taken over after its time-to-live elapses.
 	protected override ValueTask<long?> ReleaseCoreAsync(CancellationToken token)
-		=> _client.TryReleaseAsync(LeaseId, OwnerId, token);
+		=> _client.TryReleaseAsync(LeaseId, OwnerId, Version, token);
 
 	// The remaining time is measured by the consumer from the moment the request has been sent
 	private static AcquisitionResult ToAcquisitionResult(in LeaseInfo info) => new() {

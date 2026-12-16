@@ -102,7 +102,7 @@ partial class GrpcKontrollerServer {
 	public override async Task<ReleaseLeaseResponse> ReleaseLease(ReleaseLeaseRequest request, ServerCallContext context) {
 		var response = new ReleaseLeaseResponse { KontrollerLeader = ByteString.Empty };
 		try {
-			if (await Leases.TryReleaseAsync(request.LeaseId, request.OwnerId.ToGuid(), context.CancellationToken) is { } version)
+			if (await Leases.TryReleaseAsync(request.LeaseId, request.OwnerId.ToGuid(), request.Version, context.CancellationToken) is { } version)
 				response.Version = version;
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader

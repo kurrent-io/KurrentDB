@@ -75,7 +75,10 @@ public class LeasesServiceTests {
 			() => LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner2 }, cancellationToken: ct).ResponseAsync);
 
 		// the released lease can be acquired by another owner immediately, with the updated metadata
-		await LeasesClient.ReleaseAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct);
+		var release = new ReleaseLeaseRequest { Name = name, OwnerId = owner1, FencingToken = token };
+		await AssertError(StatusCode.FailedPrecondition,
+			() => LeasesClient.ReleaseAsync(new(release) { FencingToken = token + 1 }, cancellationToken: ct).ResponseAsync);
+		await LeasesClient.ReleaseAsync(release, cancellationToken: ct);
 		acquired = await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner2 }, cancellationToken: ct);
 		await Assert.That(acquired.Metadata).IsEqualTo(ByteString.CopyFrom(3));
 		await Assert.That(acquired.MetadataRevision).IsEqualTo(1L);
@@ -85,7 +88,7 @@ public class LeasesServiceTests {
 		await AssertError(StatusCode.FailedPrecondition,
 			() => LeasesClient.RenewAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct).ResponseAsync);
 		await AssertError(StatusCode.FailedPrecondition,
-			() => LeasesClient.ReleaseAsync(new() { Name = name, OwnerId = owner1 }, cancellationToken: ct).ResponseAsync);
+			() => LeasesClient.ReleaseAsync(release, cancellationToken: ct).ResponseAsync);
 		await AssertError(StatusCode.FailedPrecondition,
 			() => LeasesClient.UpdateMetadataAsync(new() { Name = name, OwnerId = owner1, FencingToken = token }, cancellationToken: ct).ResponseAsync);
 
@@ -215,6 +218,33 @@ public class LeasesServiceTests {
 				Name = NewLeaseName(),
 				OwnerId = NewOwnerId(),
 				ExpectedMetadataRevision = -1L,
+			}, cancellationToken: ct).ResponseAsync);
+
+	[Test]
+	public async ValueTask repeated_release_keeps_lease_acquired_again(CancellationToken ct) {
+		var name = NewLeaseName();
+		var owner = NewOwnerId();
+
+		await LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct);
+		var first = await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner }, cancellationToken: ct);
+		var release = new ReleaseLeaseRequest { Name = name, OwnerId = owner, FencingToken = first.Lease.FencingToken };
+		await LeasesClient.ReleaseAsync(release, cancellationToken: ct);
+
+		// the repeated release of the first epoch doesn't release the lease acquired again by the same owner
+		var second = await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = owner }, cancellationToken: ct);
+		await AssertError(StatusCode.FailedPrecondition,
+			() => LeasesClient.ReleaseAsync(release, cancellationToken: ct).ResponseAsync);
+		var renewed = await LeasesClient.RenewAsync(new() { Name = name, OwnerId = owner }, cancellationToken: ct);
+		await Assert.That(renewed.Lease.FencingToken).IsEqualTo(second.Lease.FencingToken);
+	}
+
+	[Test]
+	public async ValueTask release_fails_when_fencing_token_is_negative(CancellationToken ct) =>
+		await AssertError(StatusCode.InvalidArgument,
+			() => LeasesClient.ReleaseAsync(new() {
+				Name = NewLeaseName(),
+				OwnerId = NewOwnerId(),
+				FencingToken = -1L,
 			}, cancellationToken: ct).ResponseAsync);
 
 	[Test]
