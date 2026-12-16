@@ -66,6 +66,10 @@ curl -1sLf \
   | sudo -E bash
 ```
 
+::: note
+The package signing key changed on 15 December 2026. If you set up the repository before then, `apt-get update` fails with a `NO_PUBKEY E37CEF614246F899` error, and new versions are not available. To fix this, run the setup command above again.
+:::
+
 #### Install with apt-get
 
 Install the package:
@@ -99,6 +103,10 @@ curl -1sLf \
   'https://packages.eventstore.com/public/eventstore/setup.rpm.sh' \
   | sudo -E bash
 ```
+
+::: note
+The package signing key changed on 15 December 2026. If you set up the repository before then, `yum` asks you to accept the new key, which has the fingerprint `F2A5 5ECC 8643 7887 F40D 688E E37C EF61 4246 F899`.
+:::
 
 #### Install with yum
 
@@ -143,6 +151,10 @@ You can install EventStoreDB through Chocolatey:
 ```powershell
 choco install eventstoredb-ee --version=24.10.17
 ```
+
+::: note
+EventStoreDB is no longer available from the `eventstore-eventstore` package source. If you added it to your Chocolatey configuration, you can remove it with `choco source remove -n eventstore-eventstore`.
+:::
 
 EventStoreDB can then be run with `EventStore.ClusterNode.exe`:
 
