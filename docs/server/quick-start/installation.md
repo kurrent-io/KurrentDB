@@ -68,7 +68,7 @@ Debian packages can be found in the following repositories:
 * `kurrent-preview` containing non-production preview packages.
 
 #### Distribution setup
-To install packages, you can quickly set up the repository automatically (recommended):
+To install packages, you can quickly set up the repository automatically:
 
 ::: tabs
 @tab kurrent-latest
@@ -123,7 +123,7 @@ RedHat packages can be found in the following repositories:
 
 #### Distribution setup
 
-To install packages, you can quickly set up the repository automatically (recommended):
+To install packages, you can quickly set up the repository automatically:
 
 ::: tabs
 @tab kurrent-latest
