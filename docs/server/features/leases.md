@@ -73,7 +73,14 @@ is deleted and re-created.
 This guarantee holds within the lifetime of the Kontrol Plane state only. Turning the Kontrol Plane off and on again
 starts a fresh Kontrol Plane (see [Storage](../configuration/kontrol-plane.md#storage)), and the tokens start again,
 so they can be lower than, or equal to, the tokens issued before. If the resources protected by the lease remember
-the tokens, reset them together with the Kontrol Plane.
+the tokens, reset them as follows:
+
+1. Stop every lease owner, or otherwise make sure none of them can reach the protected resources. Restarting
+   the database nodes isn't enough: the owners are client processes, and an owner that acquired the lease before
+   the reset keeps its token. If the resource accepted that token after the reset, it would reject the lower tokens
+   of the new owners.
+2. Reset the tokens remembered by the resources.
+3. Create the leases again, then start the owners, so they acquire the leases and get new tokens before they write.
 
 `UpdateMetadata` and `Release` require the token returned by `Acquire`, and they act on that ownership epoch only.
 So a delayed or repeated `Release` can't release the lease that the same owner has acquired again since then.
