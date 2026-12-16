@@ -154,6 +154,6 @@ You will need to provide a license key if you want to enable or use the followin
 
 Refer to the [documentation](../quick-start/installation.md#license-keys) for more information about using a license key.
 
-### EventStoreDB binaries have moved to Cloudsmith
+### EventStoreDB binaries have moved
 
-All EventStoreDB binaries are now available on [Cloudsmith](https://cloudsmith.io/~eventstore/repos/eventstore/). In addition, the RedHat binaries which were previously commercial-only can now be accessed by all users of EventStoreDB.
+Refer to [the installation guide](./installation.md) for where to find the EventStoreDB binaries. In addition, the RedHat binaries which were previously commercial-only can now be accessed by all users of EventStoreDB.

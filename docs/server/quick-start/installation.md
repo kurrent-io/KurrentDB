@@ -48,7 +48,7 @@ For most features that require a license, EventStoreDB will not start if the fea
 
 ## Linux
 
-EventStoreDB has pre-built packages available on Cloudsmith for RedHat or Debian-based distributions.
+EventStoreDB has pre-built packages available for RedHat or Debian-based distributions.
 The name of the EventStoreDB package is `eventstoredb-ee`.
 
 ### Ubuntu packages
@@ -58,7 +58,7 @@ Ubuntu 24.04 and later, by default, will automatically restart the `eventstore` 
 :::
 
 #### Distribution setup
-To install packages, you can quickly set up the repository automatically (recommended):
+To install packages, you can quickly set up the repository automatically:
 
 ```bash
 curl -1sLf \
@@ -66,36 +66,9 @@ curl -1sLf \
   | sudo -E bash
 ```
 
-If you need to force a specific distribution, release/version, architecture, or component (if supported), you can also do that (e.g. if your system is compatible but not identical):
-
-```bash
-curl -1sLf \
-  'https://packages.eventstore.com/public/eventstore/setup.deb.sh' \
-  | sudo -E distro=DISTRO codename=CODENAME arch=ARCH component=COMPONENT bash
-```
-
-Alternatively, you can manually configure it yourself before installing packages:
-
-```bash
-apt-get install -y debian-keyring  # debian only
-apt-get install -y debian-archive-keyring  # debian only
-apt-get install -y apt-transport-https
-# For Debian Stretch, Ubuntu 16.04 and later
-keyring_location=/usr/share/keyrings/eventstore-eventstore-archive-keyring.gpg
-# For Debian Jessie, Ubuntu 15.10 and earlier
-keyring_location=/etc/apt/trusted.gpg.d/eventstore-eventstore.gpg
-curl -1sLf 'https://packages.eventstore.com/public/eventstore/gpg.D008FDA5E151E345.key' |  gpg --dearmor >> ${keyring_location}
-curl -1sLf 'https://packages.eventstore.com/public/eventstore/config.deb.txt?distro=ubuntu&codename=zorin&component=main' > /etc/apt/sources.list.d/eventstore-eventstore.list
-sudo chmod 644 ${keyring_location}
-sudo chmod 644 /etc/apt/sources.list.d/eventstore-eventstore.list
-apt-get update
-```
-
 #### Install with apt-get
 
-Add the repository to your system according to the [instructions on Cloudsmith](https://cloudsmith.io/~eventstore/repos/eventstore/setup/#formats-deb).
-
-Then, install the package:
+Install the package:
 
 ```bash
 apt-get install eventstoredb-ee=24.10.17
@@ -119,7 +92,7 @@ apt-get purge eventstoredb-ee
 
 #### Distribution setup
 
-To install packages, you can quickly set up the repository automatically (recommended):
+To install packages, you can quickly set up the repository automatically:
 
 ```bash
 curl -1sLf \
@@ -127,33 +100,9 @@ curl -1sLf \
   | sudo -E bash
 ```
 
-If you need to force a specific distribution, release/version, or architecture, you can also do that (e.g. if your system is compatible but not identical):
-
-```bash
-curl -1sLf \
-  'https://packages.eventstore.com/public/eventstore/setup.rpm.sh' \
-  | sudo -E distro=DISTRO codename=CODENAME arch=ARCH bash
-```
-
-Alternatively, you can manually configure it yourself before installing packages:
-
-```bash
-yum install yum-utils pygpgme
-rpm --import 'https://packages.eventstore.com/public/eventstore/gpg.D008FDA5E151E345.key'
-curl -1sLf 'https://packages.eventstore.com/public/eventstore/config.rpm.txt?distro=el&codename=9' > /tmp/eventstore-eventstore.repo
-yum-config-manager --add-repo '/tmp/eventstore-eventstore.repo'
-yum -q makecache -y --disablerepo='*' --enablerepo='eventstore-eventstore'
-```
-
-::: note
-Please replace el and 7 above with your actual distribution and version and use wildcards when enabling multiple repos.
-:::
-
 #### Install with yum
 
-Add the repository to your system according to the [instructions on Cloudsmith](https://cloudsmith.io/~eventstore/repos/eventstore/setup/#formats-rpm).
-
-Then, install the package:
+Install the package:
 
 ```bash
 yum install eventstoredb-ee-24.10.17-1.x86_64
@@ -185,20 +134,14 @@ We recommend that when using Linux you set the 'open file limit' to a high numbe
 
 ### NuGet
 
-EventStoreDB has NuGet packages available on Cloudsmith, which replaces the previous Chocolatey packages.
-
-Add a new package source to your Chocolatey configuration:
-
-```powershell
-choco source add -n eventstore-eventstore -s https://nuget.eventstore.com/eventstore/v2/
-```
+EventStoreDB has NuGet packages available on [Chocolatey](https://community.chocolatey.org/packages/eventstoredb-ee).
 
 #### Install with Chocolatey
 
 You can install EventStoreDB through Chocolatey:
 
 ```powershell
-choco install eventstoredb-ee -s eventstore-eventstore --version 24.10.17
+choco install eventstoredb-ee --version=24.10.17
 ```
 
 EventStoreDB can then be run with `EventStore.ClusterNode.exe`:
