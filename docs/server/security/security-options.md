@@ -190,7 +190,7 @@ EncryptionAtRest:
       KeySize: 256 # optional. supported key sizes: 128, 192, 256 (default)
 ```
 
-When using the `File` master key source, a master key must be generated using the es-genkey-cli tool and placed in the configured `KeyPath` directory. The master key having the highest ID will be chosen as the active one.
+When using the `File` master key source, a master key must be generated using the `es-cli encryption generate-master-key` command and placed in the configured `KeyPath` directory. The master key having the highest ID will be chosen as the active one.
 
 Once the feature is enabled, the server should log messages similar to the following:
 
