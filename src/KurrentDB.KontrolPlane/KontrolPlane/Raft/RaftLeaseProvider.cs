@@ -79,7 +79,7 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 			await raft.ApplyReadBarrierAsync(ticket, resolved.HasValue ? ReadBarrierType.Strong : ReadBarrierType.Weak, token);
 			if (await ReadStateAsync(leaseId, token) is not { } actual) {
 				// Deleted lease
-				_stamps.TryRemove(leaseId, out _);
+				await RemoveStampOfDeletedLeaseAsync(leaseId, token);
 				return AbsentLease;
 			}
 
@@ -124,10 +124,23 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 
 	// Drops the tracking information of the deleted lease. If the operation that has observed the lease
 	// before the deletion adds the tracking information back, it's replaced on the next observation, because the re-created
-	// lease always has a greater version.
-	internal void Drop(string leaseId) {
-		_stamps.TryRemove(leaseId, out _);
+	// lease always has a greater version, or removed on the next observation of the absent lease.
+	internal async ValueTask DropAsync(string leaseId, CancellationToken token) {
+		await RemoveStampOfDeletedLeaseAsync(leaseId, token);
 		Forget(leaseId);
+	}
+
+	// Removes the stamp only if the lease is absent after the stamp has been read. Then the stamp belongs to the deleted
+	// incarnation, and its transition cannot take effect anymore, even if its outcome is unknown: the entry of the transition
+	// is either applied before the deletion, or rejected, because the re-created lease always has a greater version.
+	// The entry is removed as a whole, so the stamp of the re-created lease (e.g., the indeterminate one) is never removed
+	// by the stale cleanup.
+	private async ValueTask RemoveStampOfDeletedLeaseAsync(string leaseId, CancellationToken token) {
+		while (_stamps.TryGetValue(leaseId, out var entry)
+		       && await ReadLeaseAsync(leaseId, token) is null
+		       && !_stamps.TryRemove(new(leaseId, entry))) {
+			// The entry has been replaced concurrently, check the new one
+		}
 	}
 
 	private bool TryGetRenewalStamp(string leaseId, long version, long term, out Guid stamp) {

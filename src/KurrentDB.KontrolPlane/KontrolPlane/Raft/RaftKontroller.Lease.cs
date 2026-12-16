@@ -63,7 +63,9 @@ partial class RaftKontroller : ILeaseManager {
 			// The provider keeps tracking info for the lease until it observes the lease released.
 			// The lease is deleted, so the tracking info can be dropped without the observation.
 			// The result of the deletion doesn't depend on whether the lease was tracked by this node.
-			_leases.Drop(leaseId);
+			// The lifecycle token is used, because the lease is already deleted, and the cancellation by the caller
+			// must not report the outcome as unknown
+			await _leases.DropAsync(leaseId, _lifecycleToken);
 			return true;
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
