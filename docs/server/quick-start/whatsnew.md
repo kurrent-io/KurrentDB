@@ -535,7 +535,7 @@ As part of this rebrand, EventStoreDB has been renamed to KurrentDB, with the fi
 
 Read more about the rebrand in the [rebrand FAQ](https://www.kurrent.io/blog/kurrent-re-brand-faq).
 
-The KurrentDB packages are still hosted on [Cloudsmith](https://cloudsmith.io/~eventstore/repos/kurrent/packages/). Refer to [the upgrade guide](./upgrade-guide.md) to see what's changed between EventStoreDB and KurrentDB, or [the installation guide](./installation.md) for updated installation instructions.
+Refer to [the upgrade guide](./upgrade-guide.md) to see what's changed between EventStoreDB and KurrentDB, or [the installation guide](./installation.md) for updated installation instructions.
 
 ### New embedded Web UI
 
@@ -580,11 +580,11 @@ The release schedule will be changing with the versioning scheme, given that the
 
 #### New package repositories
 
-Packages for KurrentDB will still be published to [Cloudsmith](https://cloudsmith.io/~eventstore), into the following repositories:
+Packages for KurrentDB are published to `packages.kurrent.io`, into the following repositories:
 
-- [kurrent-lts](https://cloudsmith.io/~eventstore/repos/kurrent-lts) containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.
-- [kurrent-latest](https://cloudsmith.io/~eventstore/repos/kurrent-latest) containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) packages.
-- [kurrent-preview](https://cloudsmith.io/~eventstore/repos/kurrent-preview) containing non-production preview packages.
+- `kurrent-lts` containing only production-ready [LTS](../release-schedule/#long-term-support-releases) packages.
+- `kurrent-latest` containing production-ready LTS and [STS](../release-schedule/#short-term-support-releases) packages.
+- `kurrent-preview` containing non-production preview packages.
 
 [More information](../quick-start/installation.md)
 
