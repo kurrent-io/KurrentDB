@@ -67,20 +67,27 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		    && TryGetRenewalStamp(leaseId, current.Version, ticket.Term, out var renewalStamp))
 			return current with { RenewalStamp = renewalStamp };
 
-		// The lease is absent, or it's observed for the first time within the current term. Make sure that the entries
-		// committed by the previous leaders are applied, so the state is not stale. Otherwise, the lease that is not yet
-		// applied is reported as absent. The weak barrier waits for the write barrier (the first entry of the term)
-		// to be applied, which implies that all the entries of the previous terms are applied. The entries of the current
-		// term are not reported to their callers until applied, so observing the state before them is linearizable.
-		// The barrier throws NotLeaderException if the leadership is lost.
-		await raft.ApplyReadBarrierAsync(ticket, ReadBarrierType.Weak, token);
-		if (await ReadStateAsync(leaseId, token) is not { } actual) {
-			// Deleted lease
-			_stamps.TryRemove(leaseId, out _);
-			return AbsentLease;
-		}
+		// The lease is absent, it's observed for the first time within the current term, or the outcome of its last
+		// transition is unknown. Make sure that the entries committed by the previous leaders are applied, so the state
+		// is not stale. Otherwise, the lease that is not yet applied is reported as absent. The weak barrier waits for
+		// the write barrier (the first entry of the term) to be applied, which implies that all the entries of the previous
+		// terms are applied. The entries of the current term are not reported to their callers until applied, so observing
+		// the state before them is linearizable, unless the outcome of the transition is unknown (see ReplicateAsync).
+		// Then the strong barrier is applied, which waits for all the entries appended to the log, including the entry
+		// of that transition. The barrier throws NotLeaderException if the leadership is lost.
+		for (RenewalStamp? resolved = null;;) {
+			await raft.ApplyReadBarrierAsync(ticket, resolved.HasValue ? ReadBarrierType.Strong : ReadBarrierType.Weak, token);
+			if (await ReadStateAsync(leaseId, token) is not { } actual) {
+				// Deleted lease
+				_stamps.TryRemove(leaseId, out _);
+				return AbsentLease;
+			}
 
-		return actual with { RenewalStamp = GetOrCreateRenewalStamp(leaseId, actual.Version, ticket.Term) };
+			if (GetOrCreateRenewalStamp(leaseId, actual.Version, ticket.Term, resolved, out var indeterminate) is { } stamp)
+				return actual with { RenewalStamp = stamp };
+
+			resolved = indeterminate;
+		}
 	}
 
 	// Replaces the metadata of the lease held by the owner at the specified version. The update is replicated, but it doesn't
@@ -131,17 +138,27 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		return false;
 	}
 
-	private Guid GetOrCreateRenewalStamp(string leaseId, long version, long term) {
+	// Returns null if the outcome of the last transition is unknown, and the strong barrier has not been applied after
+	// the transition has failed. The caller must apply the strong barrier, observe the state again, and pass the returned
+	// entry as resolved. Only that entry can be replaced, because the newer one can be created by another transition
+	// failed after the barrier.
+	private Guid? GetOrCreateRenewalStamp(string leaseId, long version, long term, RenewalStamp? resolved, out RenewalStamp indeterminate) {
+		indeterminate = default;
 		for (var newEntry = new RenewalStamp(version, Guid.NewGuid(), term);;) {
 			// The entry must be checked and replaced as a whole. Otherwise, the stamp created concurrently
 			// for the newer version or within the newer term can be replaced by the stale observation.
 			if (!_stamps.TryGetValue(leaseId, out var entry)) {
 				if (_stamps.TryAdd(leaseId, newEntry))
 					return newEntry.Stamp;
+			} else if (entry is { Status: StampStatus.Indeterminate } && entry.Term == term && entry != resolved) {
+				// The entries of the previous terms are applied by the weak barrier, so the indeterminate entry
+				// within the older term can be replaced
+				indeterminate = entry;
+				return null;
 			} else if (entry.TryGetStamp(version, term, out var stamp)) {
 				return stamp;
 			} else if (_stamps.TryUpdate(leaseId, newEntry, entry)) {
-				// The stamp is created for the older version or within the older term
+				// The stamp is created for the older version, within the older term, or after the resolution
 				return newEntry.Stamp;
 			}
 		}
@@ -225,42 +242,59 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 		RenewalStamp expected,
 		LeaseState<ReadOnlyMemory<byte>> update,
 		CancellationToken token) {
-		// Mark the stamp as pending before replication to prevent concurrent transitions. The observers never get
-		// the stamp of the pending entry (see RenewalStamp.TryGetStamp), and the pending entry never matches the expected
+		// Mark the stamp as replicating to prevent concurrent transitions. The observers never get the stamp
+		// of the replicating entry (see RenewalStamp.TryGetStamp), and the replicating entry never matches the expected
 		// stamp of the renewal, so the lease cannot be renewed in memory while its transition is in flight.
-		var pending = expected with { IsPending = true };
-		if (!_stamps.TryUpdate(leaseId, pending, expected))
+		var replicating = expected with { Status = StampStatus.Replicating };
+		if (!_stamps.TryUpdate(leaseId, replicating, expected))
 			return false;
 
 		// The state machine increments the version of the lease on every replicated transition
 		Debug.Assert(update.Version == expected.Version + 1L);
 
-		var result = false;
+		bool result;
 		try {
 			result = update.CreatedAt == default // released lease has default CreatedAt
 				? await raft.ReleaseLeaseAsync(leaseId, expected.Version, token)
 				: await raft.AcquireLeaseAsync(leaseId, expected.Version, update.OwnerId, update.CreatedAt, token);
-		} finally {
-			// The entry is applied by ReplicateAsync, so the stamp for the new version is visible after the state.
-			// If the transition is not completed successfully, the marker is removed, so the next observation gets
-			// a new stamp, which restarts the expiration tracking. That's safe, because it delays the takeover only.
-			if (result)
-				_stamps.TryUpdate(leaseId, new(update.Version, update.RenewalStamp, expected.Term), pending);
-			else
-				_stamps.TryRemove(new(leaseId, pending));
+		} catch {
+			// The outcome is unknown (e.g., the replication is canceled): the entry can be in the log already and committed
+			// later. The marker is replaced atomically, so the old version cannot get a new stamp until the next observation
+			// applies the strong barrier. Otherwise, the old owner can be renewed right before the transition
+			// (e.g., the acquisition by another owner) takes effect.
+			_stamps.TryUpdate(leaseId, replicating with { Status = StampStatus.Indeterminate }, replicating);
+			throw;
 		}
+
+		// The entry is applied by ReplicateAsync, so the stamp for the new version is visible after the state.
+		// If the transition is rejected by the state machine, the marker is removed, so the next observation gets
+		// a new stamp, which restarts the expiration tracking. That's safe, because it delays the takeover only.
+		if (result)
+			_stamps.TryUpdate(leaseId, new(update.Version, update.RenewalStamp, expected.Term), replicating);
+		else
+			_stamps.TryRemove(new(leaseId, replicating));
 
 		return result;
 	}
 
+	private enum StampStatus {
+		// The stamp is valid for its version
+		Valid = 0,
+
+		// The transition of the lease is in flight. The stamp is not valid until the transition ends
+		Replicating,
+
+		// The outcome of the transition is unknown. The new stamp can be created after the strong barrier only
+		Indeterminate,
+	}
+
 	[StructLayout(LayoutKind.Auto)]
 	private readonly record struct RenewalStamp(long Version, Guid Stamp, long Term) {
-		// The transition of the lease is in flight. The stamp is not valid until the transition ends
-		public bool IsPending { get; init; }
+		public StampStatus Status { get; init; }
 
 		public bool TryGetStamp(long expectedVersion, long expectedTerm, out Guid stamp) {
-			var termComparison = Term.CompareTo(expectedTerm);
-			switch (termComparison is not 0 ? termComparison : (IsPending ? 1 : Version.CompareTo(expectedVersion))) {
+
+			switch (CompareTo(expectedVersion, expectedTerm)) {
 				case 0:
 					stamp = Stamp;
 					return true;
@@ -272,6 +306,18 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 					stamp = Guid.Empty;
 					return false;
 			}
+		}
+
+		private int CompareTo(long expectedVersion, long expectedTerm) {
+			var termComparison = Term.CompareTo(expectedTerm);
+			if (termComparison is not 0)
+				return termComparison;
+
+			return Status switch {
+				StampStatus.Replicating => 1,
+				StampStatus.Indeterminate => -1, // the new stamp is required
+				_ => Version.CompareTo(expectedVersion),
+			};
 		}
 	}
 }
