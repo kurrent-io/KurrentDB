@@ -78,9 +78,9 @@ public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns>
 	/// <see langword="true"/> if the metadata is replaced; <see langword="false"/> if the lease is not held by this consumer,
-	/// it's expired, or the metadata revision has been changed by another update.
-	/// If the lease is acquired again while the update is in flight, <see cref="Metadata"/> and <see cref="MetadataRevision"/>
-	/// keep the values obtained by that acquisition.
+	/// it's expired, the metadata revision has been changed by another update, or the lease has been acquired again
+	/// while the update was in flight. In the last case, the update can be applied, but its ownership epoch has ended,
+	/// so <see cref="Metadata"/> and <see cref="MetadataRevision"/> keep the values obtained by the newer acquisition.
 	/// </returns>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	public async ValueTask<bool> TryUpdateMetadataAsync(ReadOnlyMemory<byte> metadata, CancellationToken token = default) {
@@ -93,12 +93,10 @@ public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 		// The response can be delayed until the lease is taken over and acquired again by this consumer. Then the cached
 		// metadata is newer than the update (e.g., written by another owner in the meantime), so it must not be replaced
 		unsafe {
-			_metadata.CompareAndSet(&AreSame,
+			return _metadata.CompareAndSet(&AreSame,
 				expected,
 				new(metadata, revision, expected.FencingToken));
 		}
-
-		return true;
 
 		// The version and the revision identify the metadata, because the revision is unique within the ownership epoch
 		static bool AreSame(in MetadataWithRevision x, in MetadataWithRevision y)

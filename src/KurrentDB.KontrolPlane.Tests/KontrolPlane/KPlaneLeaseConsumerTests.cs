@@ -23,7 +23,7 @@ public class KPlaneLeaseConsumerTests {
 		Assert.True(await consumer.TryAcquireAsync(TestToken));
 
 		provider.UpdateResponse.SetResult(1L);
-		Assert.True(await updateTask);
+		Assert.False(await updateTask);
 		Assert.Equal(new byte[] { 3 }, consumer.Metadata.ToArray());
 		Assert.Equal(5L, consumer.MetadataRevision);
 	}
