@@ -386,6 +386,7 @@ public partial class EnumeratorTests {
 		private List<ResolvedEvent> _events = new();
 
 		private int _nextEventIndex;
+		private DateTime _subscribedAt;
 
 		public AllSubscriptionFilteredCombinationTests(TestData testData) {
 			_testData = testData;
@@ -557,7 +558,7 @@ public partial class EnumeratorTests {
 						if (!shouldFallBehindThenCatchUp)
 							Assert.Fail("Subscription fell behind.");
 
-						Assert.True(DateTime.UtcNow - x.Wrapped.Timestamp < TimeSpan.FromSeconds(1));
+						AssertTakenWhileSubscribed(x.Wrapped.Timestamp);
 						// the checkpoint to resume from is the last event or checkpoint that was sent before falling behind
 						Assert.AreNotEqual(TFPos.HeadOfTf, lastEventOrCheckpointPos);
 						Assert.AreEqual(lastEventOrCheckpointPos, x.Wrapped.AllCheckpoint);
@@ -572,7 +573,7 @@ public partial class EnumeratorTests {
 						if (!shouldFallBehindThenCatchUp)
 							Assert.Fail("Subscription fell behind then caught up.");
 
-						Assert.True(DateTime.UtcNow - x.Wrapped.Timestamp < TimeSpan.FromSeconds(1));
+						AssertTakenWhileSubscribed(x.Wrapped.Timestamp);
 						Assert.AreNotEqual(TFPos.HeadOfTf, lastEventOrCheckpointPos);
 						Assert.AreEqual(lastEventOrCheckpointPos, x.Wrapped.AllCheckpoint);
 						Assert.Null(x.Wrapped.StreamCheckpoint);
@@ -584,7 +585,7 @@ public partial class EnumeratorTests {
 						// not always straightforward to calculate how many checkpoints we will receive.
 						numResponsesExpected++;
 
-						Assert.True(DateTime.UtcNow - checkpoint.Wrapped.Timestamp < TimeSpan.FromSeconds(1));
+						AssertTakenWhileSubscribed(checkpoint.Wrapped.Timestamp);
 
 						// checkpoint must not move backwards
 						Assert.True(checkpoint.CheckpointPosition >= checkpointPosition);
@@ -637,6 +638,11 @@ public partial class EnumeratorTests {
 			return (checkpointPosition, nextEventIndex);
 		}
 
+		// A response can wait in the subscription's channel while the test writes events, so how old its
+		// timestamp is when the test reads it depends on how long those writes took.
+		private void AssertTakenWhileSubscribed(DateTime timestamp) =>
+			Assert.That(timestamp, Is.InRange(_subscribedAt, DateTime.UtcNow));
+
 		[SetUp]
 		public async Task SetUp() {
 			await WriteExistingEvents();
@@ -646,6 +652,7 @@ public partial class EnumeratorTests {
 
 		[Test]
 		public async Task enumeration_is_correct() {
+			_subscribedAt = DateTime.UtcNow;
 			var sub = Subscribe();
 
 			Assert.True(await sub.GetNext() is SubscriptionConfirmation);
