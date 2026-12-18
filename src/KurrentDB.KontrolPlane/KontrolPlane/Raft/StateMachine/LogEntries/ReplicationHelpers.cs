@@ -8,6 +8,8 @@ using Google.Protobuf;
 
 namespace KurrentDB.KontrolPlane.Raft.StateMachine.LogEntries;
 
+using static Queries.Leases.PersistentLease;
+
 internal static class ReplicationHelpers {
 	extension(IRaftCluster raft) {
 		public ValueTask AddOrUpdateDatabaseAsync(string databaseId,
@@ -95,6 +97,89 @@ internal static class ReplicationHelpers {
 
 			await raft.ReplicateAsync(
 				new ProtobufLogEntry<ResignLeader>(command) { Term = raft.Term, Context = box }, token);
+			return box.Value;
+		}
+
+		public async ValueTask<long?> CreateLeaseAsync(string leaseId,
+			TimeSpan timeToLive,
+			ReadOnlyMemory<byte> metadata,
+			CancellationToken token) {
+			if (!IsValidTimeToLive(timeToLive.Ticks))
+				throw new ArgumentOutOfRangeException(nameof(timeToLive));
+
+			var box = new StrongBox<long?>();
+			await raft.ReplicateAsync(
+				new ProtobufLogEntry<CreateLease>(new() {
+						LeaseId = leaseId,
+						TimeToLiveTicks = timeToLive.Ticks,
+						Metadata = ByteString.CopyFrom(metadata.Span),
+					})
+					{ Term = raft.Term, Context = box }, token);
+			return box.Value;
+		}
+
+		public async ValueTask<bool> DeleteLeaseAsync(string leaseId,
+			long? incarnation,
+			CancellationToken token) {
+			var command = new DeleteLease { LeaseId = leaseId };
+			if (incarnation.HasValue)
+				command.Incarnation = incarnation.GetValueOrDefault();
+
+			var box = new StrongBox<bool>();
+			await raft.ReplicateAsync(
+				new ProtobufLogEntry<DeleteLease>(command)
+					{ Term = raft.Term, Context = box }, token);
+			return box.Value;
+		}
+
+		public async ValueTask<bool> AcquireLeaseAsync(string leaseId,
+			long expectedVersion,
+			Guid ownerId,
+			DateTimeOffset createdAt,
+			long term,
+			CancellationToken token) {
+			var box = new StrongBox<bool>();
+			await raft.ReplicateAsync(
+				new ProtobufLogEntry<AcquireLease>(new() {
+						LeaseId = leaseId,
+						ExpectedVersion = expectedVersion,
+						OwnerId = ByteString.CopyFrom(ownerId.ToByteArray()),
+						CreatedAtUnixMs = createdAt.ToUnixTimeMilliseconds(),
+					})
+					{ Term = term, Context = box }, token);
+			return box.Value;
+		}
+
+		public async ValueTask<bool> ReleaseLeaseAsync(string leaseId,
+			long expectedVersion,
+			long term,
+			CancellationToken token) {
+			var box = new StrongBox<bool>();
+			await raft.ReplicateAsync(
+				new ProtobufLogEntry<ReleaseLease>(new() {
+						LeaseId = leaseId,
+						ExpectedVersion = expectedVersion,
+					})
+					{ Term = term, Context = box }, token);
+			return box.Value;
+		}
+
+		public async ValueTask<bool> UpdateLeaseMetadataAsync(string leaseId,
+			Guid ownerId,
+			long version,
+			long expectedMetadataRevision,
+			ReadOnlyMemory<byte> metadata,
+			CancellationToken token) {
+			var box = new StrongBox<bool>();
+			await raft.ReplicateAsync(
+				new ProtobufLogEntry<UpdateLeaseMetadata>(new() {
+						LeaseId = leaseId,
+						OwnerId = ByteString.CopyFrom(ownerId.ToByteArray()),
+						Version = version,
+						Metadata = ByteString.CopyFrom(metadata.Span),
+						ExpectedMetadataRevision = expectedMetadataRevision,
+					})
+					{ Term = raft.Term, Context = box }, token);
 			return box.Value;
 		}
 	}

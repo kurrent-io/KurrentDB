@@ -58,6 +58,8 @@ public class KontrolPlaneLifetimeServiceTests {
 
 		public Task<bool> ResignLeaderAsync(string databaseId, ulong? epoch, CancellationToken token = default) =>
 			throw new NotSupportedException();
+
+		public ILeaseProvider LeaseProvider => throw new NotSupportedException();
 	}
 
 	private sealed class UnusedDatabaseStateHandler : IDatabaseStateHandler {

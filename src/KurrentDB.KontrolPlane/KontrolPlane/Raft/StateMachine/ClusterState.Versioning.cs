@@ -6,8 +6,13 @@ using Kurrent.Quack;
 namespace KurrentDB.KontrolPlane.Raft.StateMachine;
 
 partial class ClusterState {
-	private const int LatestVersion = 0;
+	// Version history:
+	// 0 - initial schema
+	// 1 - leases
+	private const int LatestVersion = 1;
 
 	private static SortedDictionary<int, Action<DuckDBAdvancedConnection>> MigrationActions
-		=> new();
+		=> new() {
+			[1] = static connection => connection.ExecuteAdHocNonQuery(LeaseSchema, multipleStatements: true),
+		};
 }

@@ -14,19 +14,27 @@ public static class NodeHttpClientFactoryExtensions {
 	public static GrpcChannel CreateChannel(
 		this INodeHttpClientFactory httpClientFactory,
 		string uriScheme,
-		EndPoint address) {
+		EndPoint address)
+		=> httpClientFactory.CreateChannel(uriScheme, address, static _ => { });
+
+	public static GrpcChannel CreateChannel(
+		this INodeHttpClientFactory httpClientFactory,
+		string uriScheme,
+		EndPoint address,
+		Action<GrpcChannelOptions> configure) {
 
 		var httpClient = httpClientFactory.CreateHttpClient(address.GetOtherNames());
 		// infinite so that streaming calls do not timeout. see also CallInvokerWithUnaryCallTimeout
 		httpClient.Timeout = Timeout.InfiniteTimeSpan;
 		httpClient.DefaultRequestVersion = new Version(2, 0);
 
-		return GrpcChannel.ForAddress(
-			new UriBuilder(uriScheme, address.GetHost(), address.GetPort()).Uri,
-			new GrpcChannelOptions {
-				HttpClient = httpClient,
-				DisposeHttpClient = true,
-				LoggerFactory = new SerilogLoggerFactory(),
-			});
+		var options = new GrpcChannelOptions {
+			HttpClient = httpClient,
+			DisposeHttpClient = true,
+			LoggerFactory = new SerilogLoggerFactory(),
+		};
+
+		configure(options);
+		return GrpcChannel.ForAddress(new UriBuilder(uriScheme, address.GetHost(), address.GetPort()).Uri, options);
 	}
 }

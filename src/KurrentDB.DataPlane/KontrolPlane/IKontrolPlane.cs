@@ -48,4 +48,9 @@ public interface IKontrolPlane {
 	/// <returns>The task that represents asynchronous state of the operation.</returns>
 	/// <exception cref="OperationCanceledException"><paramref name="token"/> is canceled.</exception>
 	Task<bool> ResignLeaderAsync(string databaseId, ulong? epoch, CancellationToken token = default);
+
+	/// <summary>
+	/// Gets the provider of the distributed leases managed by the Kontrol Plane.
+	/// </summary>
+	ILeaseProvider LeaseProvider { get; }
 }

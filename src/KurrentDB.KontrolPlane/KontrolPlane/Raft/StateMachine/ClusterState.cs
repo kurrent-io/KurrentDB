@@ -48,25 +48,31 @@ internal sealed partial class ClusterState : Disposable {
 	}
 
 	public void SaveToFile(string fileName) {
-		// Order of tables is important due to FK dependencies
-		var command = $"""
-		               ATTACH '{fileName}' AS snapshot;
-		               {CopyRows("memory", "snapshot")}
-		               DETACH snapshot;
-		               """;
 		using (_pool.Rent(out var connection)) {
+			var command = $"""
+			               ATTACH '{fileName}' AS snapshot;
+			               {CopyRows("memory", "snapshot", LoadMetadata(connection).Version)}
+			               DETACH snapshot;
+			               """;
+
 			connection.ExecuteAdHocNonQuery(command, multipleStatements: true);
 		}
 	}
 
 	public void LoadFromFile(string fileName, int targetVersion = LatestVersion) {
-		var command = $"""
-		               ATTACH '{fileName}' AS snapshot;
-		               {CopyRows("snapshot", "memory")}
-		               DETACH snapshot;
-		               """;
 		using (_pool.Rent(out var connection)) {
-			connection.ExecuteAdHocNonQuery(command, multipleStatements: true);
+			connection.ExecuteAdHocNonQuery($"ATTACH '{fileName}' AS snapshot;");
+			try {
+				// The snapshot can be produced by the older version of the schema
+				var snapshotVersion = connection
+					.ExecuteQuery<int, SnapshotVersionQuery>()
+					.FirstOrDefault()
+					.ValueOrDefault;
+
+				connection.ExecuteAdHocNonQuery(CopyRows("snapshot", "memory", snapshotVersion), multipleStatements: true);
+			} finally {
+				connection.ExecuteAdHocNonQuery("DETACH snapshot;");
+			}
 
 			var metadata = LoadMetadata(connection);
 			_lastCommandInfo = metadata;
