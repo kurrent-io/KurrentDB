@@ -183,14 +183,10 @@ public class ProjectionEngineV2PipelineTests {
 
 		engine.Start(new TFPos(0, 0));
 
+		// The fake read strategy ends after its last event, so the engine stops by itself once it has
+		// processed every event and written its final checkpoint.
 		var timeout = Task.Delay(TimeSpan.FromSeconds(10));
-		while (!engine.IsFaulted) {
-			if (publisher.Messages.Count > 0) {
-				await Task.Delay(200);
-				break;
-			}
-
-			if (timeout.IsCompleted) break;
+		while (!engine.IsStopped && !timeout.IsCompleted) {
 			await Task.Delay(50);
 		}
 
