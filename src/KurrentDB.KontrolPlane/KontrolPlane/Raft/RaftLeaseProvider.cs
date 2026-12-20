@@ -26,16 +26,8 @@ using StateMachine.Queries.Leases;
 /// the metadata, so they cannot restore the stale one observed before the concurrent update.
 /// </para>
 /// </remarks>
-internal sealed class RaftLeaseProvider : RaftLeaseProvider<string, ReadOnlyMemory<byte>> {
-	private readonly ClusterStateMachine _state;
-	private readonly IRaftCluster _raft;
-
-	public RaftLeaseProvider(ClusterStateMachine state, IRaftCluster raft)
-		: base(raft, StringComparer.Ordinal) {
-		_state = state;
-		_raft = raft;
-	}
-
+internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster raft)
+	: RaftLeaseProvider<string, ReadOnlyMemory<byte>>(raft, StringComparer.Ordinal) {
 	// Replaces the metadata of the lease held by the owner at the specified version. The update is replicated, but it doesn't
 	// change the version or the renewal stamp, so the expiration tracking is not affected and the lease is not renewed.
 	// The expiration is checked by the observation on the leader, while the owner and the version are checked
@@ -51,7 +43,7 @@ internal sealed class RaftLeaseProvider : RaftLeaseProvider<string, ReadOnlyMemo
 		ReadOnlyMemory<byte> metadata,
 		CancellationToken token)
 		=> await ObserveAsync(leaseId, token) // throws NotLeaderException if the local node is not the leader
-		   && await _raft.UpdateLeaseMetadataAsync(leaseId, ownerId, version, expectedRevision, metadata, token)
+		   && await LocalNode.UpdateLeaseMetadataAsync(leaseId, ownerId, version, expectedRevision, metadata, token)
 			? expectedRevision + 1L
 			: null;
 
@@ -98,9 +90,9 @@ internal sealed class RaftLeaseProvider : RaftLeaseProvider<string, ReadOnlyMemo
 
 		return TOperation.Kind switch {
 			LeaseOperationKind.Acquisition
-				=> _raft.AcquireLeaseAsync(leaseId, expected.Version, update.OwnerId, update.CreatedAt, term, token),
+				=> LocalNode.AcquireLeaseAsync(leaseId, expected.Version, update.OwnerId, update.CreatedAt, term, token),
 			LeaseOperationKind.Release
-				=> _raft.ReleaseLeaseAsync(leaseId, expected.Version, term, token),
+				=> LocalNode.ReleaseLeaseAsync(leaseId, expected.Version, term, token),
 
 			// The renewal without the metadata update is done in memory by the base class
 			_ => ValueTask.FromException<bool>(new UnreachableException()),
@@ -108,7 +100,7 @@ internal sealed class RaftLeaseProvider : RaftLeaseProvider<string, ReadOnlyMemo
 	}
 
 	private async ValueTask<PersistentLease?> ReadLeaseAsync(string leaseId, CancellationToken token) {
-		var snapshot = await _state.CaptureCurrentStateAsync(token);
+		var snapshot = await state.CaptureCurrentStateAsync(token);
 		try {
 			using (snapshot.RentConnection(out var connection)) {
 				return connection.GetLease(leaseId).FirstOrDefault().OrNull();
