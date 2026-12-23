@@ -193,6 +193,8 @@
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.13" />
     <PackageVersion Include="System.ServiceModel.Http" Version="8.1.2" />
+    <!-- Overrides the vulnerable version referenced by Microsoft.Testing.Extensions.CodeCoverage, see Directory.Build.props -->
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <!-- Match the 22.x Wrappers pulled transitively by FluentStorage. -->
     <PackageVersion Include="TestableIO.System.IO.Abstractions" Version="22.1.1" />
     <PackageVersion Include="TestableIO.System.IO.Abstractions.TestingHelpers" Version="22.1.1" />
@@ -204,7 +206,7 @@
     <!-- When updating to 4.x, switch back to xunit.v3 that uses MTP v2 by default -->
     <PackageVersion Include="xunit.v3.mtp-v2" Version="3.2.2" />
     <PackageVersion Include="xunit.v3.extensibility.core" Version="3.2.2" />
-    <PackageVersion Include="YamlDotnet" Version="16.3.0" />
+    <PackageVersion Include="YamlDotnet" Version="18.1.2" />
     <PackageVersion Include="Apache.Arrow.Flight.AspNetCore" Version="22.1.0" />
     <PackageVersion Include="Apache.Arrow.Flight.Sql" Version="22.1.0" />
     <PackageVersion Include="Apache.Arrow.Adbc.Drivers.FlightSql" Version="0.21.0" />
