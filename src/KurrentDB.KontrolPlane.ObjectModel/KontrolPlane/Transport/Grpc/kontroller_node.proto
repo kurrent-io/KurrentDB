@@ -141,6 +141,9 @@ message AcquireLeaseResponse
 
   // The revision of the metadata, expected by the next metadata update
   int64 metadataRevision = 4;
+
+  // True if the lease is not acquired because it doesn't exist
+  bool leaseNotFound = 5;
 }
 
 message RenewLeaseRequest

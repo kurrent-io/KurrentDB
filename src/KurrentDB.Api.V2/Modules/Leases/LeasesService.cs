@@ -67,11 +67,19 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	public override async Task<AcquireLeaseResponse> Acquire(AcquireLeaseRequest request, ServerCallContext context) {
 		await PrepareAsync(request, AcquireLeaseValidator.Instance, AcquireOperation, context);
 
-		return await _leases.TryAcquireAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken) is { } result
+		LeaseInfoWithMetadata? result;
+		try {
+			result = await _leases.TryAcquireAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken);
+		} catch (LeaseNotFoundException) {
+			// The client cannot acquire the absent lease by retrying, unlike the lease held by another owner
+			throw ApiErrors.LeaseNotFound(request.Name);
+		}
+
+		return result is { } acquired
 			? new() {
-				Lease = ToLeaseInfo(result.LeaseInfo),
-				Metadata = UnsafeByteOperations.UnsafeWrap(result.Metadata),
-				MetadataRevision = result.MetadataRevision,
+				Lease = ToLeaseInfo(acquired.LeaseInfo),
+				Metadata = UnsafeByteOperations.UnsafeWrap(acquired.Metadata),
+				MetadataRevision = acquired.MetadataRevision,
 			}
 			: throw ApiErrors.LeaseUnavailable(request.Name);
 	}

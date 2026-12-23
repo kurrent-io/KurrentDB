@@ -109,11 +109,12 @@ public interface ILeaseProvider {
 	/// <param name="ownerId">The identifier of the owner.</param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
 	/// <returns>
-	/// The acquired lease with its metadata and the metadata revision; or <see langword="null"/> if the lease doesn't exist,
-	/// it's held by another owner, or it has been changed concurrently.
+	/// The acquired lease with its metadata and the metadata revision; or <see langword="null"/> if the lease is held
+	/// by another owner, or it has been changed concurrently. The caller can retry the acquisition later.
 	/// </returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
 	/// <exception cref="ArgumentException"><paramref name="ownerId"/> is <see cref="Guid.Empty"/>.</exception>
+	/// <exception cref="LeaseNotFoundException">The lease doesn't exist.</exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
 	ValueTask<LeaseInfoWithMetadata?> TryAcquireAsync(string leaseId, Guid ownerId, CancellationToken token = default);

@@ -78,22 +78,25 @@ partial class RaftKontroller : ILeaseManager {
 		}
 	}
 
-	// Returns default value if the lease doesn't exist or taken by another owner
+	// Returns default value if the lease is taken by another owner, or throws LeaseNotFoundException if the lease doesn't exist
 	async ValueTask<LeaseInfoWithMetadata?> ILeaseProvider.TryAcquireAsync(string leaseId, Guid ownerId, CancellationToken token) {
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
-			if (await _leases.TryAcquireAsync(leaseId, ownerId, tokenSource.Token) is not { } result
-			    || !result.TryGetLeaseInfo(out var info))
-				return null;
-
 			// The observed metadata can be stale, see RaftLeaseProvider.TryReadMetadataAsync. If the lease has been changed
 			// after the acquisition (released, deleted, or acquired again), the actual metadata of the acquired epoch is unknown.
 			// The observed one cannot be reported instead: the caller doesn't know that the epoch is superseded until
 			// its next renewal, so it can do work based on the metadata of another epoch, accepted by the resources
 			// that haven't seen the newer fencing token. The epoch is over anyway, so the acquisition is reported as failed.
-			return await _leases.TryReadMetadataAsync(leaseId, info.Version, tokenSource.Token) is (var metadata, var revision)
-				? new(info, metadata, revision)
-				: null;
+			if (await _leases.TryAcquireAsync(leaseId, ownerId, tokenSource.Token) is { } result
+			    && result.TryGetLeaseInfo(out var info)
+			    && await _leases.TryReadMetadataAsync(leaseId, info.Version, tokenSource.Token) is (var metadata, var revision))
+				return new(info, metadata, revision);
+
+			// The acquisition of the lease held by another owner can be retried later, while the absent lease cannot be acquired.
+			// The lease provider doesn't distinguish these cases, so the existence is checked after the failure
+			return await _leases.ExistsAsync(leaseId, tokenSource.Token)
+				? null
+				: throw new LeaseNotFoundException(leaseId);
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
 		} catch (OperationCanceledException e) when (e.CausedBy(tokenSource, _lifecycleToken)) {

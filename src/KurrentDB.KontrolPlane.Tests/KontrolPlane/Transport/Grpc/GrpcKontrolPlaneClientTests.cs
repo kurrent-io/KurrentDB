@@ -89,6 +89,19 @@ public class GrpcKontrolPlaneClientTests {
 	}
 
 	[Fact]
+	public async Task TryAcquireLeaseAsync_reports_absent_lease() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+
+		node.Service.AcquireLeaseResponse = new() { LeaseNotFound = true };
+
+		using var client = CreateClient(seed: node.Address, node);
+
+		var e = await Assert.ThrowsAsync<LeaseNotFoundException>(
+			() => client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+		Assert.Equal("lease", e.LeaseId);
+	}
+
+	[Fact]
 	public async Task LeaseProvider_throws_after_disposal() {
 		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
 

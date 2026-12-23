@@ -53,6 +53,8 @@ partial class GrpcKontrollerServer {
 				response.Metadata = ByteString.CopyFrom(result.Metadata.Span);
 				response.MetadataRevision = result.MetadataRevision;
 			}
+		} catch (LeaseNotFoundException) {
+			response.LeaseNotFound = true;
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader
 			response.KontrollerLeader = await GetLeaderAsync(context);

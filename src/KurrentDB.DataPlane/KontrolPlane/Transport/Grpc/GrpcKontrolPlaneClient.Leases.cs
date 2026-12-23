@@ -62,7 +62,9 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 			static (client, request, token) => client.AcquireLeaseAsync(request, cancellationToken: token),
 			token);
 
-		return response.ToEntity();
+		return response.LeaseNotFound
+			? throw new LeaseNotFoundException(leaseId)
+			: response.ToEntity();
 	}
 
 	async ValueTask<KontrolPlane.LeaseInfo?> ILeaseProvider.TryRenewAsync(string leaseId, Guid ownerId, CancellationToken token) {

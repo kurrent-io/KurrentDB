@@ -166,7 +166,7 @@ public class LeasesServiceTests {
 
 	[Test]
 	public async ValueTask acquire_fails_when_lease_not_found(CancellationToken ct) =>
-		await AssertError(StatusCode.FailedPrecondition,
+		await AssertError(StatusCode.NotFound,
 			() => LeasesClient.AcquireAsync(new() { Name = NewLeaseName(), OwnerId = NewOwnerId() }, cancellationToken: ct).ResponseAsync);
 
 	[Test]

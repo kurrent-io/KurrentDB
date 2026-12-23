@@ -15,7 +15,8 @@ partial class RaftKontrollerTests {
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 
 		// absent lease cannot be acquired
-		Assert.Null(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
+		var notFound = await Assert.ThrowsAsync<LeaseNotFoundException>(() => Leases.TryAcquireAsync(leaseId, owner1, TestToken).AsTask());
+		Assert.Equal(leaseId, notFound.LeaseId);
 
 		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken));
 		Assert.Null(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken));
