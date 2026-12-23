@@ -18,11 +18,12 @@ partial class ClusterState {
 	// Creates the released lease. The version is taken from the global lease sequence, and it's also the incarnation
 	// of the lease. The incarnation never changes, and it's unique across the re-creations of the lease with the same name,
 	// because the deletion advances the sequence past any version of the deleted lease.
-	// Returns the incarnation of the created lease; or null if the lease already exists.
-	public long? Update(CreateLease command, in CommandInfo info) {
-		long? result;
+	// Returns the incarnation of the created lease, or of the existing one if the lease already exists;
+	// or null if the time-to-live is invalid.
+	public (long Incarnation, bool Created)? Update(CreateLease command, in CommandInfo info) {
+		(long, bool)? result;
 		if (IsValidTimeToLive(command.TimeToLiveTicks)) {
-			result = Update<CreateLeaseStmt, long?>(new(command), info);
+			result = Update<CreateLeaseStmt, (long, bool)>(new(command), info);
 		} else {
 			AdvanceStateMachine(info);
 			result = null;
@@ -84,7 +85,7 @@ partial class ClusterState {
 [StructLayout(LayoutKind.Auto)]
 file readonly struct CreateLeaseStmt(CreateLease command)
 	: IPreparedStatement<(string LeaseId, long CreatedAt, long TimeToLive, ReadOnlyMemory<byte> Metadata)>,
-		ISupplier<DuckDBAdvancedConnection, long?> {
+		ISupplier<DuckDBAdvancedConnection, (long Incarnation, bool Created)> {
 	public static ReadOnlySpan<byte> CommandText => """
 	                                                INSERT OR IGNORE INTO lease (id, version, incarnation, created_at, owner_id, time_to_live, metadata)
 	                                                SELECT $1, next_version, next_version, $2, 0, $3, $4 FROM lease_sequence;
@@ -99,16 +100,19 @@ file readonly struct CreateLeaseStmt(CreateLease command)
 		{ args.Metadata.Span, BlobType.Raw },
 	};
 
-	// The incarnation is read within the same transaction, so it belongs to the created lease
-	long? ISupplier<DuckDBAdvancedConnection, long?>.Invoke(DuckDBAdvancedConnection connection)
-		=> connection.ExecuteNonQuery<(string, long, long, ReadOnlyMemory<byte>), CreateLeaseStmt>(new(
-			   command.LeaseId,
-			   ReleasedLeaseTimestamp,
-			   command.TimeToLiveTicks,
-			   command.Metadata.Memory)) > 0L
-		   && connection.GetLease(command.LeaseId).FirstOrDefault().TryGet(out var lease)
-			? lease.Incarnation
-			: null;
+	// The incarnation is read within the same transaction, so it belongs to the created lease, or to the existing one
+	// that prevented the creation
+	(long Incarnation, bool Created) ISupplier<DuckDBAdvancedConnection, (long Incarnation, bool Created)>.Invoke(DuckDBAdvancedConnection connection) {
+		var created = connection.ExecuteNonQuery<(string, long, long, ReadOnlyMemory<byte>), CreateLeaseStmt>(new(
+			command.LeaseId,
+			ReleasedLeaseTimestamp,
+			command.TimeToLiveTicks,
+			command.Metadata.Memory)) > 0L;
+
+		return connection.GetLease(command.LeaseId).FirstOrDefault().TryGet(out var lease)
+			? (lease.Incarnation, created)
+			: throw new InvalidOperationException($"Lease '{command.LeaseId}' must exist after the insertion");
+	}
 }
 
 [StructLayout(LayoutKind.Auto)]

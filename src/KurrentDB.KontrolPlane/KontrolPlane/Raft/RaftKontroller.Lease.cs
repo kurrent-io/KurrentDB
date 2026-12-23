@@ -27,7 +27,7 @@ partial class RaftKontroller : ILeaseManager {
 
 	ILeaseManager IKontroller.LeaseManager => this;
 
-	async ValueTask<long?> ILeaseProvider.TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token) {
+	async ValueTask<long> ILeaseProvider.AddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 		ArgumentOutOfRangeException.ThrowIfGreaterThan(leaseId.Length, ILeaseProvider.MaxLeaseIdLength, nameof(leaseId));
 		Timeout.Validate(timeToLive);
@@ -38,7 +38,8 @@ partial class RaftKontroller : ILeaseManager {
 
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
-			return await _raft.CreateLeaseAsync(leaseId, timeToLive, metadata, tokenSource.Token);
+			var (incarnation, created) = await _raft.CreateLeaseAsync(leaseId, timeToLive, metadata, tokenSource.Token);
+			return created ? incarnation : throw new LeaseAlreadyExistsException(leaseId, incarnation);
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
 		} catch (OperationCanceledException e) when (e.CausedBy(tokenSource, _lifecycleToken)) {

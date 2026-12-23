@@ -98,6 +98,10 @@ message LeaseNotFoundErrorDetails {
 message LeaseAlreadyExistsErrorDetails {
   // The name of the lease.
   string name = 1;
+
+  // The incarnation of the existing lease at the moment of the creation attempt.
+  // It can be passed to Delete to delete this incarnation only.
+  optional int64 incarnation = 2;
 }
 
 // Details for LEASES_ERROR_LEASE_NOT_HELD errors.

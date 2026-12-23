@@ -106,9 +106,12 @@ message AddLeaseRequest
 
 message AddLeaseResponse
 {
-  // The incarnation of the created lease. Absent if the lease already exists, or the current node is not the leader
+  // The incarnation of the created lease, or of the existing one if leaseExists is true. Absent if the current node is not the leader
   optional int64 incarnation = 1;
   bytes kontrollerLeader = 2;
+
+  // True if the lease is not created because it already exists
+  bool leaseExists = 3;
 }
 
 message RemoveLeaseRequest

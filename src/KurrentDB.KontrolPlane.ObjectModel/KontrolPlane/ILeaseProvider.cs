@@ -7,7 +7,7 @@ namespace KurrentDB.KontrolPlane;
 /// Represents the provider of distributed leases.
 /// </summary>
 /// <remarks>
-/// The lease must be created explicitly by <see cref="TryAddAsync"/> before it can be acquired.
+/// The lease must be created explicitly by <see cref="AddAsync"/> before it can be acquired.
 /// At most one owner holds the lease at a time. The owner is identified by <see cref="Guid"/> that must be unique
 /// across all the consumers of the lease. Acquisition and renewal don't require the actual version of the lease,
 /// so these operations can be repeated safely by the same owner if the response is lost. The metadata update and the release
@@ -57,7 +57,8 @@ public interface ILeaseProvider {
 	/// </param>
 	/// <param name="metadata">The metadata associated with the lease.</param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
-	/// <returns>The incarnation of the created lease; or <see langword="null"/> if the lease already exists.</returns>
+	/// <returns>The incarnation of the created lease.</returns>
+	/// <exception cref="LeaseAlreadyExistsException">The lease already exists.</exception>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">
 	/// The length of <paramref name="leaseId"/> is greater than <see cref="MaxLeaseIdLength"/>.
@@ -69,7 +70,7 @@ public interface ILeaseProvider {
 	/// </exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
-	ValueTask<long?> TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token = default);
+	ValueTask<long> AddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token = default);
 
 	/// <summary>
 	/// Deletes the lease.
@@ -84,7 +85,7 @@ public interface ILeaseProvider {
 	/// </remarks>
 	/// <param name="leaseId">The identifier of the lease.</param>
 	/// <param name="incarnation">
-	/// The incarnation of the lease returned by <see cref="TryAddAsync"/>;
+	/// The incarnation of the lease returned by <see cref="AddAsync"/> or reported by <see cref="LeaseAlreadyExistsException"/>;
 	/// or <see langword="null"/> to delete the lease regardless of its incarnation.
 	/// </param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>

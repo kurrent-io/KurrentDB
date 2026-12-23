@@ -23,8 +23,10 @@ partial class KPlaneDataPlaneIntegrationTest {
 
 			const string leaseId = "lease";
 			byte[] metadata = [1, 2, 3];
-			Assert.NotNull(await leases.TryAddAsync(leaseId, TimeSpan.FromSeconds(5), metadata, TestToken));
-			Assert.Null(await leases.TryAddAsync(leaseId, TimeSpan.FromSeconds(5), metadata, TestToken));
+			var incarnation = await leases.AddAsync(leaseId, TimeSpan.FromSeconds(5), metadata, TestToken);
+			var exists = await Assert.ThrowsAsync<LeaseAlreadyExistsException>(
+				() => leases.AddAsync(leaseId, TimeSpan.FromSeconds(5), metadata, TestToken).AsTask());
+			Assert.Equal(incarnation, exists.Incarnation);
 
 			Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 			var acquired = Assert.NotNull(await leases.TryAcquireAsync(leaseId, owner1, TestToken));
@@ -82,7 +84,7 @@ partial class KPlaneDataPlaneIntegrationTest {
 
 			// invalid arguments are reported instead of retrying
 			await Assert.ThrowsAnyAsync<ArgumentException>(async () =>
-				await leases.TryAddAsync(leaseId, TimeSpan.FromTicks(1L), metadata, TestToken));
+				await leases.AddAsync(leaseId, TimeSpan.FromTicks(1L), metadata, TestToken));
 			await Assert.ThrowsAnyAsync<ArgumentException>(async () =>
 				await leases.TryAcquireAsync(leaseId, Guid.Empty, TestToken));
 		} finally {
@@ -103,7 +105,7 @@ partial class KPlaneDataPlaneIntegrationTest {
 			var leases = client.As<IKontrolPlane>().LeaseProvider;
 
 			const string leaseId = "lease";
-			Assert.NotNull(await leases.TryAddAsync(leaseId, timeToLive, ReadOnlyMemory<byte>.Empty, TestToken));
+			await leases.AddAsync(leaseId, timeToLive, ReadOnlyMemory<byte>.Empty, TestToken);
 
 			var consumer1 = leases.GetLease(leaseId);
 			await using var consumer2 = leases.GetLease(leaseId);

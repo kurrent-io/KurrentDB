@@ -6,6 +6,7 @@ using Google.Protobuf.WellKnownTypes;
 using Google.Rpc;
 using Grpc.Core;
 using KurrentDB.Protocol.V2.Leases;
+using KurrentDB.Protocol.V2.Leases.Errors;
 
 namespace KurrentDB.Api.Tests.Modules.Leases;
 
@@ -101,10 +102,16 @@ public class LeasesServiceTests {
 	[Test]
 	public async ValueTask create_fails_when_lease_already_exists(CancellationToken ct) {
 		var name = NewLeaseName();
-		await LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct);
+		var created = await LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct);
 
-		await AssertError(StatusCode.AlreadyExists,
-			() => LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct).ResponseAsync);
+		var ex = await Assert.That(() => LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct).ResponseAsync)
+			.Throws<RpcException>();
+		await Assert.That(ex!.Status.StatusCode).IsEqualTo(StatusCode.AlreadyExists);
+
+		// the existing incarnation allows the client to delete the lease it has found
+		var details = ex.GetRpcStatus()?.GetDetail<LeaseAlreadyExistsErrorDetails>();
+		await Assert.That(details).IsNotNull();
+		await Assert.That(details!.Incarnation).IsEqualTo(created.Incarnation);
 	}
 
 	[Test]

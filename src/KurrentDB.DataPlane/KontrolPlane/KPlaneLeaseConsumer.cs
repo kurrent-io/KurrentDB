@@ -11,7 +11,7 @@ namespace KurrentDB.KontrolPlane;
 /// Represents the consumer of the distributed lease managed by the Kontrol Plane.
 /// </summary>
 /// <remarks>
-/// The lease must be created by <see cref="ILeaseProvider.TryAddAsync"/> before it can be acquired.
+/// The lease must be created by <see cref="ILeaseProvider.AddAsync"/> before it can be acquired.
 /// Every instance of the consumer represents a unique owner of the lease.
 /// </remarks>
 public sealed class KPlaneLeaseConsumer : LeaseConsumer {

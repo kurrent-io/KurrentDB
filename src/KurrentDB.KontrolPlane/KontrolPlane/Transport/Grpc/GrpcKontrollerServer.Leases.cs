@@ -12,11 +12,13 @@ partial class GrpcKontrollerServer {
 	public override async Task<AddLeaseResponse> AddLease(AddLeaseRequest request, ServerCallContext context) {
 		var response = new AddLeaseResponse { KontrollerLeader = ByteString.Empty };
 		try {
-			if (await Leases.TryAddAsync(request.LeaseId,
-				    TimeSpan.FromTicks(request.TimeToLive),
-				    request.Metadata.Memory,
-				    context.CancellationToken) is { } incarnation)
-				response.Incarnation = incarnation;
+			response.Incarnation = await Leases.AddAsync(request.LeaseId,
+				TimeSpan.FromTicks(request.TimeToLive),
+				request.Metadata.Memory,
+				context.CancellationToken);
+		} catch (LeaseAlreadyExistsException e) {
+			response.Incarnation = e.Incarnation;
+			response.LeaseExists = true;
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader
 			response.ClearIncarnation();

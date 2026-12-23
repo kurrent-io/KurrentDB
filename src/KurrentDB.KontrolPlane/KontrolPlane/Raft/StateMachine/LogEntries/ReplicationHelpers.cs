@@ -100,14 +100,15 @@ internal static class ReplicationHelpers {
 			return box.Value;
 		}
 
-		public async ValueTask<long?> CreateLeaseAsync(string leaseId,
+		// Returns the incarnation of the created lease, or of the existing one if the lease already exists
+		public async ValueTask<(long Incarnation, bool Created)> CreateLeaseAsync(string leaseId,
 			TimeSpan timeToLive,
 			ReadOnlyMemory<byte> metadata,
 			CancellationToken token) {
 			if (!IsValidTimeToLive(timeToLive.Ticks))
 				throw new ArgumentOutOfRangeException(nameof(timeToLive));
 
-			var box = new StrongBox<long?>();
+			var box = new StrongBox<(long, bool)?>();
 			await raft.ReplicateAsync(
 				new ProtobufLogEntry<CreateLease>(new() {
 						LeaseId = leaseId,
@@ -115,7 +116,9 @@ internal static class ReplicationHelpers {
 						Metadata = ByteString.CopyFrom(metadata.Span),
 					})
 					{ Term = raft.Term, Context = box }, token);
-			return box.Value;
+
+			// The state machine rejects the invalid time-to-live only, which is checked above
+			return box.Value ?? throw new ArgumentOutOfRangeException(nameof(timeToLive));
 		}
 
 		public async ValueTask<bool> DeleteLeaseAsync(string leaseId,

@@ -45,7 +45,7 @@ public class KPlaneLeaseConsumerTests {
 		public ValueTask<long?> TryReleaseAsync(string leaseId, Guid ownerId, long version, CancellationToken token)
 			=> ValueTask.FromResult<long?>(version + 1L);
 
-		public ValueTask<long?> TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token)
+		public ValueTask<long> AddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token)
 			=> throw new NotSupportedException();
 
 		public ValueTask<bool> RemoveAsync(string leaseId, long? incarnation, CancellationToken token)

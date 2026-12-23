@@ -17,7 +17,7 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 	/// <inheritdoc cref="IKontrolPlane.LeaseProvider"/>
 	public ILeaseProvider LeaseProvider => this;
 
-	async ValueTask<long?> ILeaseProvider.TryAddAsync(string leaseId,
+	async ValueTask<long> ILeaseProvider.AddAsync(string leaseId,
 		TimeSpan timeToLive,
 		ReadOnlyMemory<byte> metadata,
 		CancellationToken token) {
@@ -30,7 +30,9 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 				static (client, request, token) => client.AddLeaseAsync(request, cancellationToken: token),
 				token);
 
-			return response.HasIncarnation ? response.Incarnation : null;
+			return response.LeaseExists
+				? throw new LeaseAlreadyExistsException(leaseId, response.Incarnation)
+				: response.Incarnation;
 		} catch (ArgumentException e) when (IsMessageTooLarge(e)) {
 			throw MetadataTooLarge(e);
 		}

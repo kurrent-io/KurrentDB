@@ -18,8 +18,11 @@ partial class RaftKontrollerTests {
 		var notFound = await Assert.ThrowsAsync<LeaseNotFoundException>(() => Leases.TryAcquireAsync(leaseId, owner1, TestToken).AsTask());
 		Assert.Equal(leaseId, notFound.LeaseId);
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken));
-		Assert.Null(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken));
+		var incarnation = await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken);
+		var exists = await Assert.ThrowsAsync<LeaseAlreadyExistsException>(
+			() => Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken).AsTask());
+		Assert.Equal(leaseId, exists.LeaseId);
+		Assert.Equal(incarnation, exists.Incarnation);
 
 		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 		Assert.True(acquired.LeaseInfo.Version > 0L);
@@ -82,7 +85,7 @@ partial class RaftKontrollerTests {
 	public async Task RemoveLeaseThatWasNeverAcquired() {
 		const string leaseId = "lease";
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
 		Assert.True(await Leases.RemoveAsync(leaseId, null, TestToken));
 		Assert.False(await Leases.RemoveAsync(leaseId, null, TestToken));
 	}
@@ -92,11 +95,11 @@ partial class RaftKontrollerTests {
 		const string leaseId = "lease";
 		var owner = Guid.NewGuid();
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
 		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
 		Assert.True(await Leases.RemoveAsync(leaseId, null, TestToken));
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
 		var reacquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
 		Assert.True(reacquired.LeaseInfo.Version > acquired.LeaseInfo.Version);
 	}
@@ -107,7 +110,7 @@ partial class RaftKontrollerTests {
 		var ttl = TimeSpan.FromMilliseconds(500); // must not be less than the heartbeat period + ConnectTimeout (150ms by default)
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
+		await Leases.AddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken);
 		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 		Assert.Null(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
 
@@ -125,7 +128,7 @@ partial class RaftKontrollerTests {
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 		byte[] metadata = [1];
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
+		await Leases.AddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken);
 		var (info, _, revision) = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 		var version = info.Version;
 
@@ -148,13 +151,13 @@ partial class RaftKontrollerTests {
 		const string leaseId = "lease";
 		var owner = Guid.NewGuid();
 
-		var incarnation1 = Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		var incarnation1 = await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
 		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
 		Assert.False(await Leases.RemoveAsync(leaseId, incarnation1 + 1L, TestToken));
 		Assert.True(await Leases.RemoveAsync(leaseId, incarnation1, TestToken));
 
 		// the repeated deletion of the first incarnation cannot delete the re-created lease
-		var incarnation2 = Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		var incarnation2 = await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
 		Assert.True(incarnation2 > incarnation1);
 		Assert.False(await Leases.RemoveAsync(leaseId, incarnation1, TestToken));
 		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
@@ -168,7 +171,7 @@ partial class RaftKontrollerTests {
 		const string leaseId = "lease";
 		var owner = Guid.NewGuid();
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
 		var version1 = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken)).LeaseInfo.Version;
 		Assert.Null(await Leases.TryReleaseAsync(leaseId, owner, version1 + 1L, TestToken));
 		Assert.Null(await Leases.TryReleaseAsync(leaseId, owner, version1 - 1L, TestToken));
@@ -190,7 +193,7 @@ partial class RaftKontrollerTests {
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 		byte[] metadata1 = [1], metadata2 = [2];
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
 		var (info, _, revision) = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 		var version = info.Version;
 
@@ -221,7 +224,7 @@ partial class RaftKontrollerTests {
 		var ttl = TimeSpan.FromMilliseconds(500);
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
+		await Leases.AddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken);
 		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
 
 		// restart the node, so it becomes the leader in the new term
@@ -240,6 +243,6 @@ partial class RaftKontrollerTests {
 	[Fact]
 	public async Task InvalidTimeToLive() {
 		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
-			await Leases.TryAddAsync("lease", TimeSpan.Zero, ReadOnlyMemory<byte>.Empty, TestToken));
+			await Leases.AddAsync("lease", TimeSpan.Zero, ReadOnlyMemory<byte>.Empty, TestToken));
 	}
 }

@@ -102,6 +102,20 @@ public class GrpcKontrolPlaneClientTests {
 	}
 
 	[Fact]
+	public async Task AddLeaseAsync_reports_existing_lease() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+
+		node.Service.AddLeaseResponse = new() { Incarnation = 42L, LeaseExists = true };
+
+		using var client = CreateClient(seed: node.Address, node);
+
+		var e = await Assert.ThrowsAsync<LeaseAlreadyExistsException>(
+			() => client.LeaseProvider.AddAsync("lease", TimeSpan.FromSeconds(10), ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
+		Assert.Equal("lease", e.LeaseId);
+		Assert.Equal(42L, e.Incarnation);
+	}
+
+	[Fact]
 	public async Task LeaseProvider_throws_after_disposal() {
 		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
 
@@ -124,7 +138,7 @@ public class GrpcKontrolPlaneClientTests {
 
 		var leaseId = new string('a', ILeaseProvider.MaxLeaseIdLength + 1);
 		var e = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-			() => client.LeaseProvider.TryAddAsync(leaseId, TimeSpan.FromSeconds(10), ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
+			() => client.LeaseProvider.AddAsync(leaseId, TimeSpan.FromSeconds(10), ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
 		Assert.Equal("leaseId", e.ParamName);
 
 		e = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
@@ -142,7 +156,7 @@ public class GrpcKontrolPlaneClientTests {
 		// the metadata exceeds the default gRPC receive limit (4 MiB) of the node
 		var metadata = new byte[5 * 1024 * 1024];
 		var e = await Assert.ThrowsAsync<ArgumentException>(
-			() => client.LeaseProvider.TryAddAsync("lease", TimeSpan.FromSeconds(10), metadata, TestToken).AsTask());
+			() => client.LeaseProvider.AddAsync("lease", TimeSpan.FromSeconds(10), metadata, TestToken).AsTask());
 		Assert.Equal("metadata", e.ParamName);
 
 		e = await Assert.ThrowsAsync<ArgumentException>(
@@ -167,6 +181,10 @@ public class GrpcKontrolPlaneClientTests {
 		public int AnnounceDatabaseNodeCallCount;
 		public AcquireLeaseResponse AcquireLeaseResponse = new();
 		public int AcquireLeaseCallCount;
+		public AddLeaseResponse AddLeaseResponse = new();
+
+		public override Task<AddLeaseResponse> AddLease(AddLeaseRequest request, ServerCallContext context)
+			=> Task.FromResult(AddLeaseResponse);
 
 		public override Task<AcquireLeaseResponse> AcquireLease(AcquireLeaseRequest request, ServerCallContext context) {
 			Interlocked.Increment(ref AcquireLeaseCallCount);

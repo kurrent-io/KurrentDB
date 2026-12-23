@@ -14,10 +14,10 @@ public static partial class ApiErrors {
 		message: $"Lease '{leaseName}' does not exist",
 		details: new LeaseNotFoundErrorDetails { Name = leaseName });
 
-	public static RpcException LeaseAlreadyExists(string leaseName) => RpcExceptions.FromError<LeasesError, ErrorEnums>(
+	public static RpcException LeaseAlreadyExists(string leaseName, long incarnation) => RpcExceptions.FromError<LeasesError, ErrorEnums>(
 		error: LeasesError.LeaseAlreadyExists,
 		message: $"Lease '{leaseName}' already exists",
-		details: new LeaseAlreadyExistsErrorDetails { Name = leaseName });
+		details: new LeaseAlreadyExistsErrorDetails { Name = leaseName, Incarnation = incarnation });
 
 	public static RpcException LeaseNotHeld(string leaseName, string ownerId) => RpcExceptions.FromError<LeasesError, ErrorEnums>(
 		error: LeasesError.LeaseNotHeld,
