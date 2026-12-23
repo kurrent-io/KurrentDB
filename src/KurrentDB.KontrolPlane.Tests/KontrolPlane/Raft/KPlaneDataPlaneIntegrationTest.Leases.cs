@@ -29,9 +29,9 @@ partial class KPlaneDataPlaneIntegrationTest {
 			Assert.Equal(incarnation, exists.Incarnation);
 
 			Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
-			var acquired = Assert.NotNull(await leases.TryAcquireAsync(leaseId, owner1, TestToken));
+			var acquired = await leases.AcquireAsync(leaseId, owner1, TestToken);
 			Assert.Equal(metadata, acquired.Metadata.ToArray());
-			Assert.Null(await leases.TryAcquireAsync(leaseId, owner2, TestToken));
+			await Assert.ThrowsAsync<LeaseUnavailableException>(() => leases.AcquireAsync(leaseId, owner2, TestToken).AsTask());
 
 			// neither renewal nor metadata update changes the version
 			var renewed = Assert.NotNull(await leases.TryRenewAsync(leaseId, owner1, TestToken));
@@ -47,7 +47,7 @@ partial class KPlaneDataPlaneIntegrationTest {
 			Assert.Null(await leases.TryReleaseAsync(leaseId, owner2, renewed.Version, TestToken));
 			Assert.Null(await leases.TryReleaseAsync(leaseId, owner1, renewed.Version + 1L, TestToken));
 			Assert.NotNull(await leases.TryReleaseAsync(leaseId, owner1, renewed.Version, TestToken));
-			acquired = Assert.NotNull(await leases.TryAcquireAsync(leaseId, owner2, TestToken));
+			acquired = await leases.AcquireAsync(leaseId, owner2, TestToken);
 			Assert.True(acquired.LeaseInfo.Version > renewed.Version);
 			Assert.Equal(new byte[] { 4, 5 }, acquired.Metadata.ToArray());
 			Assert.NotNull(await leases.TryReleaseAsync(leaseId, owner2, acquired.LeaseInfo.Version, TestToken));
@@ -67,7 +67,7 @@ partial class KPlaneDataPlaneIntegrationTest {
 
 				// the repeated acquisition by the same owner is not observed by the consumer (e.g., its response is lost),
 				// so the known version is stale. The release is bound to the known epoch, so it cannot release the newer one
-				var reacquired = Assert.NotNull(await leases.TryAcquireAsync(leaseId, consumer.OwnerId, TestToken));
+				var reacquired = await leases.AcquireAsync(leaseId, consumer.OwnerId, TestToken);
 				Assert.True(reacquired.LeaseInfo.Version > version);
 				Assert.False(await consumer.ReleaseAsync(TestToken));
 				Assert.Equal(reacquired.LeaseInfo.Version, Assert.NotNull(await leases.TryRenewAsync(leaseId, consumer.OwnerId, TestToken)).Version);
@@ -75,7 +75,7 @@ partial class KPlaneDataPlaneIntegrationTest {
 					await leases.TryReleaseAsync(leaseId, consumer.OwnerId, reacquired.LeaseInfo.Version, TestToken));
 			}
 
-			acquired = Assert.NotNull(await leases.TryAcquireAsync(leaseId, owner1, TestToken));
+			acquired = await leases.AcquireAsync(leaseId, owner1, TestToken);
 			Assert.Equal(new byte[] { 6 }, acquired.Metadata.ToArray());
 
 			Assert.True(await leases.RemoveAsync(leaseId, null, TestToken));
@@ -86,7 +86,7 @@ partial class KPlaneDataPlaneIntegrationTest {
 			await Assert.ThrowsAnyAsync<ArgumentException>(async () =>
 				await leases.AddAsync(leaseId, TimeSpan.FromTicks(1L), metadata, TestToken));
 			await Assert.ThrowsAnyAsync<ArgumentException>(async () =>
-				await leases.TryAcquireAsync(leaseId, Guid.Empty, TestToken));
+				await leases.AcquireAsync(leaseId, Guid.Empty, TestToken));
 		} finally {
 			await Disposable.DisposeAsync(kplane);
 		}

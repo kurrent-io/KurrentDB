@@ -172,6 +172,24 @@ public class LeasesServiceTests {
 			() => LeasesClient.DeleteAsync(new() { Name = NewLeaseName(), Incarnation = -1L }, cancellationToken: ct).ResponseAsync);
 
 	[Test]
+	public async ValueTask acquire_suggests_retry_delay_when_lease_is_held(CancellationToken ct) {
+		var name = NewLeaseName();
+		await LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct);
+		await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = NewOwnerId() }, cancellationToken: ct);
+
+		var ex = await Assert.That(() => LeasesClient.AcquireAsync(new() { Name = name, OwnerId = NewOwnerId() }, cancellationToken: ct).ResponseAsync)
+			.Throws<RpcException>();
+		await Assert.That(ex!.Status.StatusCode).IsEqualTo(StatusCode.FailedPrecondition);
+
+		// the delay is randomized within (0, TTL / 2]
+		var details = ex.GetRpcStatus()?.GetDetail<LeaseUnavailableErrorDetails>();
+		await Assert.That(details).IsNotNull();
+		var retryAfter = details!.RetryAfter.ToTimeSpan();
+		await Assert.That(retryAfter).IsGreaterThan(TimeSpan.Zero);
+		await Assert.That(retryAfter).IsLessThanOrEqualTo(TimeToLive.ToTimeSpan() / 2);
+	}
+
+	[Test]
 	public async ValueTask acquire_fails_when_lease_not_found(CancellationToken ct) =>
 		await AssertError(StatusCode.NotFound,
 			() => LeasesClient.AcquireAsync(new() { Name = NewLeaseName(), OwnerId = NewOwnerId() }, cancellationToken: ct).ResponseAsync);

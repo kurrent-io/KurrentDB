@@ -81,9 +81,9 @@ public class GrpcKontrolPlaneClientTests {
 
 		using var client = CreateClient(seed: nodeA.Address, nodeA, nodeB);
 
-		var result = await client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken);
+		var result = await client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken);
 
-		Assert.Equal(42L, Assert.NotNull(result).LeaseInfo.Version);
+		Assert.Equal(42L, result.LeaseInfo.Version);
 		Assert.Equal(1, nodeA.Service.AcquireLeaseCallCount);
 		Assert.Equal(1, nodeB.Service.AcquireLeaseCallCount);
 	}
@@ -97,8 +97,22 @@ public class GrpcKontrolPlaneClientTests {
 		using var client = CreateClient(seed: node.Address, node);
 
 		var e = await Assert.ThrowsAsync<LeaseNotFoundException>(
-			() => client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+			() => client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
 		Assert.Equal("lease", e.LeaseId);
+	}
+
+	[Fact]
+	public async Task AcquireLeaseAsync_reports_unavailable_lease() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+
+		node.Service.AcquireLeaseResponse = new() { TimeToLive = TimeSpan.FromSeconds(10).Ticks };
+
+		using var client = CreateClient(seed: node.Address, node);
+
+		var e = await Assert.ThrowsAsync<LeaseUnavailableException>(
+			() => client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+		Assert.Equal("lease", e.LeaseId);
+		Assert.Equal(TimeSpan.FromSeconds(10), e.TimeToLive);
 	}
 
 	[Fact]
@@ -124,11 +138,11 @@ public class GrpcKontrolPlaneClientTests {
 		var client = CreateClient(seed: node.Address, node);
 
 		// the channel to the node is cached by the first call, and released on disposal
-		Assert.NotNull(await client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken));
+		await client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken);
 		client.Dispose();
 
 		await Assert.ThrowsAsync<ObjectDisposedException>(
-			() => client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+			() => client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
 	}
 
 	[Fact]

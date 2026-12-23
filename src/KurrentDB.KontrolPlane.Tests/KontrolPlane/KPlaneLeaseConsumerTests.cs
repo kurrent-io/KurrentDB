@@ -33,8 +33,8 @@ public class KPlaneLeaseConsumerTests {
 		public readonly TaskCompletionSource<(long Version, long Revision)> UpdateRequest = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		public readonly TaskCompletionSource<long?> UpdateResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		public ValueTask<LeaseInfoWithMetadata?> TryAcquireAsync(string leaseId, Guid ownerId, CancellationToken token)
-			=> ValueTask.FromResult<LeaseInfoWithMetadata?>(Acquisition);
+		public ValueTask<LeaseInfoWithMetadata> AcquireAsync(string leaseId, Guid ownerId, CancellationToken token)
+			=> ValueTask.FromResult(Acquisition);
 
 		public async ValueTask<long?> TryUpdateMetadataAsync(string leaseId, Guid ownerId, long version, long expectedRevision,
 			ReadOnlyMemory<byte> metadata, CancellationToken token) {

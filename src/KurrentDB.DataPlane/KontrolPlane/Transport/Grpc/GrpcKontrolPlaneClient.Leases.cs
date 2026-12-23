@@ -56,7 +56,7 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 		return response.Success;
 	}
 
-	async ValueTask<LeaseInfoWithMetadata?> ILeaseProvider.TryAcquireAsync(string leaseId, Guid ownerId, CancellationToken token) {
+	async ValueTask<LeaseInfoWithMetadata> ILeaseProvider.AcquireAsync(string leaseId, Guid ownerId, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 
 		var response = await InvokeOnLeaderAsync(
@@ -64,9 +64,7 @@ partial class GrpcKontrolPlaneClient : ILeaseProvider {
 			static (client, request, token) => client.AcquireLeaseAsync(request, cancellationToken: token),
 			token);
 
-		return response.LeaseNotFound
-			? throw new LeaseNotFoundException(leaseId)
-			: response.ToEntity();
+		return response.ToEntity(leaseId);
 	}
 
 	async ValueTask<KontrolPlane.LeaseInfo?> ILeaseProvider.TryRenewAsync(string leaseId, Guid ownerId, CancellationToken token) {

@@ -105,8 +105,12 @@ public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 
 	/// <inheritdoc/>
 	protected override async ValueTask<AcquisitionResult?> TryAcquireCoreAsync(CancellationToken token = default) {
-		if (await _client.TryAcquireAsync(LeaseId, OwnerId, token) is not { } result)
+		LeaseInfoWithMetadata result;
+		try {
+			result = await _client.AcquireAsync(LeaseId, OwnerId, token);
+		} catch (LeaseUnavailableException) {
 			return null;
+		}
 
 		_metadata.Value = new(result.Metadata, result.MetadataRevision, result.LeaseInfo.Version);
 		return ToAcquisitionResult(result.LeaseInfo);

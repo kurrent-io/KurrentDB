@@ -147,6 +147,10 @@ message AcquireLeaseResponse
 
   // True if the lease is not acquired because it doesn't exist
   bool leaseNotFound = 5;
+
+  // The time-to-live of the lease that is not acquired because it's held by another owner,
+  // or it has been changed concurrently, in ticks. Absent otherwise
+  optional int64 timeToLive = 6;
 }
 
 message RenewLeaseRequest

@@ -100,7 +100,7 @@ public interface ILeaseProvider {
 	ValueTask<bool> RemoveAsync(string leaseId, long? incarnation, CancellationToken token = default);
 
 	/// <summary>
-	/// Tries to acquire the lease.
+	/// Acquires the lease.
 	/// </summary>
 	/// <remarks>
 	/// The lease can be acquired if it's released, expired, or already held by the same owner.
@@ -109,16 +109,16 @@ public interface ILeaseProvider {
 	/// <param name="leaseId">The identifier of the lease.</param>
 	/// <param name="ownerId">The identifier of the owner.</param>
 	/// <param name="token">The token that can be used to cancel the operation.</param>
-	/// <returns>
-	/// The acquired lease with its metadata and the metadata revision; or <see langword="null"/> if the lease is held
-	/// by another owner, or it has been changed concurrently. The caller can retry the acquisition later.
-	/// </returns>
+	/// <returns>The acquired lease with its metadata and the metadata revision.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="leaseId"/> is <see langword="null"/>.</exception>
 	/// <exception cref="ArgumentException"><paramref name="ownerId"/> is <see cref="Guid.Empty"/>.</exception>
 	/// <exception cref="LeaseNotFoundException">The lease doesn't exist.</exception>
+	/// <exception cref="LeaseUnavailableException">
+	/// The lease is held by another owner, or it has been changed concurrently. The caller can retry the acquisition later.
+	/// </exception>
 	/// <exception cref="OperationCanceledException">The operation has been canceled.</exception>
 	/// <exception cref="ObjectDisposedException">The provider has been disposed.</exception>
-	ValueTask<LeaseInfoWithMetadata?> TryAcquireAsync(string leaseId, Guid ownerId, CancellationToken token = default);
+	ValueTask<LeaseInfoWithMetadata> AcquireAsync(string leaseId, Guid ownerId, CancellationToken token = default);
 
 	/// <summary>
 	/// Tries to renew the lease held by the specified owner.
