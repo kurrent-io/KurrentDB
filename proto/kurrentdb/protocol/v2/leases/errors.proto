@@ -100,7 +100,8 @@ message LeaseAlreadyExistsErrorDetails {
   string name = 1;
 
   // The incarnation of the existing lease at the moment of the creation attempt.
-  // It can be passed to Delete to delete this incarnation only.
+  // It can be passed to Delete to delete this incarnation only. It identifies the existing lease, not the creator:
+  // if the response to the original Create was lost, it doesn't prove that the lease was created by that request.
   optional int64 incarnation = 2;
 }
 

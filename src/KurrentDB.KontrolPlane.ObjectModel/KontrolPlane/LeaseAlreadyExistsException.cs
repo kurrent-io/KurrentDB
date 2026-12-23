@@ -19,6 +19,8 @@ public sealed class LeaseAlreadyExistsException(string leaseId, long incarnation
 	/// </summary>
 	/// <remarks>
 	/// The lease can be deleted or re-created after the attempt, so the incarnation can be outdated.
+	/// It identifies the existing lease, not the creator: if the response to the previous attempt was lost,
+	/// it doesn't prove that the lease was created by that attempt.
 	/// </remarks>
 	public long Incarnation => incarnation;
 }
