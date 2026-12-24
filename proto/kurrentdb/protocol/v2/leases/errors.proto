@@ -24,10 +24,13 @@ enum LeasesError {
   // Common causes:
   // - Lease name typo
   // - The lease was never created, or it has been deleted
-  // - The repeated deletion after the lost response
+  // - The repeated deletion after the lost response (including internal retry)
   // - The deletion specifies the incarnation of the lease that has been deleted and re-created
   //
-  // Client action: Verify the lease name is correct. Create the lease first.
+  // Suggested client actions:
+  // - Verify the lease name is correct
+  // - If Acquiring, create the lease first
+  // - If Deleting, do nothing
   LEASES_ERROR_LEASE_NOT_FOUND = 1 [(kurrent.rpc.error) = {
     status_code: NOT_FOUND,
     has_details: true,
@@ -36,44 +39,61 @@ enum LeasesError {
   // The lease already exists.
   //
   // Common causes:
+  // - Lease was pre-existing
   // - Concurrent creation of the same lease
-  // - The repeated creation after the lost response
+  // - Retried creation after success and lost response (including internal retry)
   //
-  // Client action: Use the existing lease, or delete it and create again.
+  // Client action: Use a different name or use the existing lease (incarnation is in the details).
   LEASES_ERROR_LEASE_ALREADY_EXISTS = 2 [(kurrent.rpc.error) = {
     status_code: ALREADY_EXISTS,
     has_details: true,
   }];
 
-  // The lease is not held by the specified owner.
+  // The lease was not held by the specified owner (at the fencing token if specified).
   //
   // Common causes:
-  // - The lease has expired, because the owner didn't renew it in time
+  // - The lease has expired, because the owner did not renew it in time
   // - The lease has been acquired by another owner after its expiration
-  // - The lease has been released, or deleted
-  // - The lease has been changed concurrently
-  // - The metadata update specifies the fencing token of the previous ownership epoch
-  // - The metadata update specifies the stale metadata revision, e.g., the next update is made before the update
-  //   with the unknown outcome is repeated, or the updates are made concurrently
-  // - The repeated release after the lost response
+  // - The lease has been re-acquired by the same owner, superseding the fencing token
+  // - The lease has been released
+  // - The lease has been deleted
+  // - Retried release after the lost response (including internal retry)
   //
-  // Client action: Stop the work protected by the lease, and acquire the lease again.
+  // Suggested client actions:
+  // - If Renewing the lease or Updating metadata, stop the work protected by the lease, and acquire the lease again
+  // - If Releasing the lease, do nothing
   LEASES_ERROR_LEASE_NOT_HELD = 3 [(kurrent.rpc.error) = {
     status_code: FAILED_PRECONDITION,
     has_details: true,
   }];
 
-  // The lease cannot be acquired by the specified owner.
+  // The lease operation may or may not have been successful and can be safely retried.
   //
   // Common causes:
-  // - The lease is held by another owner, and its time-to-live has not elapsed yet
-  // - The lease doesn't exist
-  // - The lease has been changed concurrently
+  // - The lease is held by another owner
+  // - There were concurrent requests for the same lease
+  // - There was a Kontrol Plane leader change during the operation
   //
-  // Client action: Retry the acquisition after the delay suggested by retry_after.
-  LEASES_ERROR_LEASE_UNAVAILABLE = 4 [(kurrent.rpc.error) = {
-    status_code: FAILED_PRECONDITION,
+  // Suggested client actions:
+  // - Retry the request after the delay suggested by retry_after.
+  // - If renewing, stop the work protected by the lease when the remaining time has elapsed.
+  LEASES_ERROR_LEASE_BUSY = 4 [(kurrent.rpc.error) = {
+    status_code: ABORTED,
     has_details: true,
+  }];
+
+  // The metadata revision did not match the expected one.
+  //
+  // This is not caused by retrying the same update. Likely indicates a client-side bug.
+  //
+  // Common causes:
+  // - Concurrent updates with different metadata (while holding the lease)
+  // - A previous update with unknown outcome was not retried
+  //
+  // Suggested client actions:
+  // - Reacquire the lease to obtain the current metadata; reconcile; update again if appropriate.
+  LEASES_ERROR_METADATA_REVISION_CONFLICT = 5 [(kurrent.rpc.error) = {
+    status_code: FAILED_PRECONDITION,
   }];
 
   // Leases are not supported by the server.
@@ -84,7 +104,7 @@ enum LeasesError {
   //
   // Client action: Enable the Kontrol Plane in the cluster, or connect to a Data Plane node.
   // Not recoverable by retrying the request.
-  LEASES_ERROR_LEASES_NOT_SUPPORTED = 5 [(kurrent.rpc.error) = {
+  LEASES_ERROR_LEASES_NOT_SUPPORTED = 6 [(kurrent.rpc.error) = {
     status_code: UNIMPLEMENTED,
   }];
 }
@@ -101,8 +121,7 @@ message LeaseAlreadyExistsErrorDetails {
   string name = 1;
 
   // The incarnation of the existing lease at the moment of the creation attempt.
-  // It can be passed to Delete to delete this incarnation only. It identifies the existing lease, not the creator:
-  // if the response to the original Create was lost, it doesn't prove that the lease was created by that request.
+  // It can be passed to Delete to delete this incarnation only.
   optional int64 incarnation = 2;
 }
 
@@ -115,12 +134,11 @@ message LeaseNotHeldErrorDetails {
   string owner_id = 2;
 }
 
-// Details for LEASES_ERROR_LEASE_UNAVAILABLE errors.
-message LeaseUnavailableErrorDetails {
+// Details for LEASES_ERROR_LEASE_BUSY errors.
+message LeaseBusyErrorDetails {
   // The name of the lease.
   string name = 1;
 
-  // The suggested delay before the next acquisition attempt. It's randomized within (0, TTL / 2],
-  // so the competing clients don't retry at the same moment.
+  // The suggested delay before retrying the request.
   google.protobuf.Duration retry_after = 2;
 }
