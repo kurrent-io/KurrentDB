@@ -58,6 +58,12 @@ Kontrol Plane nodes have a section for the Kontrol Plane status in the embedded 
 
 When `IsDataPlaneNode` and `IsKontrolPlaneNode` are both `false`, which is the default, the node will not use the Kontrol Plane at all and will use the old elections mechanism. Use of Kontrol Plane or old elections must be consistent across the cluster.
 
+::: warning
+Turning `IsKontrolPlaneNode` off discards the Kontrol Plane state on the node, including the leases, see [Storage](#storage).
+Fencing tokens issued after the leases are created again can be lower than the ones issued before. If the resources
+protected by the leases remember the tokens, reset them as described in [Fencing token](../features/leases.md#fencing-token).
+:::
+
 | Option               | Command line              | Environment variable              |
 |:---------------------|:--------------------------|:----------------------------------|
 | `IsKontrolPlaneNode` | `--is-kontrol-plane-node` | `KURRENTDB_IS_KONTROL_PLANE_NODE` |

@@ -315,7 +315,8 @@ public partial record ClusterVNodeOptions {
 		private IReadOnlyList<EndPoint> _apiSeed = [];
 
 		[Description($"Sets this node as a Kontrol Plane node. Defaults to false. " +
-		             $"If neither {nameof(IsKontrolPlaneNode)} nor {nameof(IsDataPlaneNode)} are true, the legacy elections mechanism is used.")]
+		             $"If neither {nameof(IsKontrolPlaneNode)} nor {nameof(IsDataPlaneNode)} are true, the legacy elections mechanism is used. " +
+		             $"Turning it off discards the Kontrol Plane state on this node, including the leases.")]
 		public bool IsKontrolPlaneNode { get; set; } = false;
 
 		[Description($"Sets this node as a Data Plane node. Defaults to false. " +
