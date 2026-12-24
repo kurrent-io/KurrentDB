@@ -81,9 +81,9 @@ public class GrpcKontrolPlaneClientTests {
 
 		using var client = CreateClient(seed: nodeA.Address, nodeA, nodeB);
 
-		var result = await client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken);
+		var result = await client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken);
 
-		Assert.Equal(42L, Assert.NotNull(result).LeaseInfo.Version);
+		Assert.Equal(42L, result.LeaseInfo.Version);
 		Assert.Equal(1, nodeA.Service.AcquireLeaseCallCount);
 		Assert.Equal(1, nodeB.Service.AcquireLeaseCallCount);
 	}
@@ -97,8 +97,36 @@ public class GrpcKontrolPlaneClientTests {
 		using var client = CreateClient(seed: node.Address, node);
 
 		var e = await Assert.ThrowsAsync<LeaseNotFoundException>(
-			() => client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+			() => client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
 		Assert.Equal("lease", e.LeaseId);
+	}
+
+	[Fact]
+	public async Task AcquireLeaseAsync_reports_unavailable_lease() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+
+		node.Service.AcquireLeaseResponse = new() { TimeToLive = TimeSpan.FromSeconds(10).Ticks };
+
+		using var client = CreateClient(seed: node.Address, node);
+
+		var e = await Assert.ThrowsAsync<LeaseUnavailableException>(
+			() => client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+		Assert.Equal("lease", e.LeaseId);
+		Assert.Equal(TimeSpan.FromSeconds(10), e.TimeToLive);
+	}
+
+	[Fact]
+	public async Task AddLeaseAsync_reports_existing_lease() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+
+		node.Service.AddLeaseResponse = new() { Incarnation = 42L, LeaseExists = true };
+
+		using var client = CreateClient(seed: node.Address, node);
+
+		var e = await Assert.ThrowsAsync<LeaseAlreadyExistsException>(
+			() => client.LeaseProvider.AddAsync("lease", TimeSpan.FromSeconds(10), ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
+		Assert.Equal("lease", e.LeaseId);
+		Assert.Equal(42L, e.Incarnation);
 	}
 
 	[Fact]
@@ -110,11 +138,11 @@ public class GrpcKontrolPlaneClientTests {
 		var client = CreateClient(seed: node.Address, node);
 
 		// the channel to the node is cached by the first call, and released on disposal
-		Assert.NotNull(await client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken));
+		await client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken);
 		client.Dispose();
 
 		await Assert.ThrowsAsync<ObjectDisposedException>(
-			() => client.LeaseProvider.TryAcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+			() => client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
 	}
 
 	[Fact]
@@ -124,7 +152,7 @@ public class GrpcKontrolPlaneClientTests {
 
 		var leaseId = new string('a', ILeaseProvider.MaxLeaseIdLength + 1);
 		var e = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-			() => client.LeaseProvider.TryAddAsync(leaseId, TimeSpan.FromSeconds(10), ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
+			() => client.LeaseProvider.AddAsync(leaseId, TimeSpan.FromSeconds(10), ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
 		Assert.Equal("leaseId", e.ParamName);
 
 		e = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
@@ -142,7 +170,7 @@ public class GrpcKontrolPlaneClientTests {
 		// the metadata exceeds the default gRPC receive limit (4 MiB) of the node
 		var metadata = new byte[5 * 1024 * 1024];
 		var e = await Assert.ThrowsAsync<ArgumentException>(
-			() => client.LeaseProvider.TryAddAsync("lease", TimeSpan.FromSeconds(10), metadata, TestToken).AsTask());
+			() => client.LeaseProvider.AddAsync("lease", TimeSpan.FromSeconds(10), metadata, TestToken).AsTask());
 		Assert.Equal("metadata", e.ParamName);
 
 		e = await Assert.ThrowsAsync<ArgumentException>(
@@ -167,6 +195,10 @@ public class GrpcKontrolPlaneClientTests {
 		public int AnnounceDatabaseNodeCallCount;
 		public AcquireLeaseResponse AcquireLeaseResponse = new();
 		public int AcquireLeaseCallCount;
+		public AddLeaseResponse AddLeaseResponse = new();
+
+		public override Task<AddLeaseResponse> AddLease(AddLeaseRequest request, ServerCallContext context)
+			=> Task.FromResult(AddLeaseResponse);
 
 		public override Task<AcquireLeaseResponse> AcquireLease(AcquireLeaseRequest request, ServerCallContext context) {
 			Interlocked.Increment(ref AcquireLeaseCallCount);

@@ -15,19 +15,22 @@ partial class RaftKontrollerTests {
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 
 		// absent lease cannot be acquired
-		var notFound = await Assert.ThrowsAsync<LeaseNotFoundException>(() => Leases.TryAcquireAsync(leaseId, owner1, TestToken).AsTask());
+		var notFound = await Assert.ThrowsAsync<LeaseNotFoundException>(() => Leases.AcquireAsync(leaseId, owner1, TestToken).AsTask());
 		Assert.Equal(leaseId, notFound.LeaseId);
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken));
-		Assert.Null(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken));
+		var incarnation = await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken);
+		var exists = await Assert.ThrowsAsync<LeaseAlreadyExistsException>(
+			() => Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), metadata, TestToken).AsTask());
+		Assert.Equal(leaseId, exists.LeaseId);
+		Assert.Equal(incarnation, exists.Incarnation);
 
-		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
+		var acquired = await Leases.AcquireAsync(leaseId, owner1, TestToken);
 		Assert.True(acquired.LeaseInfo.Version > 0L);
 		Assert.True(acquired.LeaseInfo.RemainingTime > TimeSpan.Zero);
 		Assert.Equal(metadata, acquired.Metadata.ToArray());
 
 		// taken by another owner
-		Assert.Null(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		await Assert.ThrowsAsync<LeaseUnavailableException>(() => Leases.AcquireAsync(leaseId, owner2, TestToken).AsTask());
 		Assert.Null(await Leases.TryRenewAsync(leaseId, owner2, TestToken));
 		Assert.Null(await Leases.TryReleaseAsync(leaseId, owner2, acquired.LeaseInfo.Version, TestToken));
 
@@ -61,14 +64,14 @@ partial class RaftKontrollerTests {
 		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, 1L, metadata, TestToken));
 
 		// released lease can be acquired immediately, metadata and its revision are preserved
-		acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		acquired = await Leases.AcquireAsync(leaseId, owner2, TestToken);
 		Assert.True(acquired.LeaseInfo.Version > version);
 		Assert.Equal(newMetadata, acquired.Metadata.ToArray());
 		Assert.Equal(1L, acquired.MetadataRevision);
 
 		// the update made within the previous ownership epoch of the same owner is rejected
 		Assert.NotNull(await Leases.TryReleaseAsync(leaseId, owner2, acquired.LeaseInfo.Version, TestToken));
-		var reacquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		var reacquired = await Leases.AcquireAsync(leaseId, owner2, TestToken);
 		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner2, acquired.LeaseInfo.Version, 1L, metadata, TestToken));
 		Assert.Equal(2L, await Leases.TryUpdateMetadataAsync(leaseId, owner2, reacquired.LeaseInfo.Version, reacquired.MetadataRevision,
 			metadata, TestToken));
@@ -82,7 +85,7 @@ partial class RaftKontrollerTests {
 	public async Task RemoveLeaseThatWasNeverAcquired() {
 		const string leaseId = "lease";
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
 		Assert.True(await Leases.RemoveAsync(leaseId, null, TestToken));
 		Assert.False(await Leases.RemoveAsync(leaseId, null, TestToken));
 	}
@@ -92,12 +95,12 @@ partial class RaftKontrollerTests {
 		const string leaseId = "lease";
 		var owner = Guid.NewGuid();
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
-		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
+		await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
+		var acquired = await Leases.AcquireAsync(leaseId, owner, TestToken);
 		Assert.True(await Leases.RemoveAsync(leaseId, null, TestToken));
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
-		var reacquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
+		await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
+		var reacquired = await Leases.AcquireAsync(leaseId, owner, TestToken);
 		Assert.True(reacquired.LeaseInfo.Version > acquired.LeaseInfo.Version);
 	}
 
@@ -107,14 +110,16 @@ partial class RaftKontrollerTests {
 		var ttl = TimeSpan.FromMilliseconds(500); // must not be less than the heartbeat period + ConnectTimeout (150ms by default)
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
-		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
-		Assert.Null(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		await Leases.AddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken);
+		await Leases.AcquireAsync(leaseId, owner1, TestToken);
+		var unavailable = await Assert.ThrowsAsync<LeaseUnavailableException>(() => Leases.AcquireAsync(leaseId, owner2, TestToken).AsTask());
+		Assert.Equal(leaseId, unavailable.LeaseId);
+		Assert.Equal(ttl, unavailable.TimeToLive);
 
 		await Task.Delay(ttl * 2, TestToken);
 
 		Assert.Null(await Leases.TryRenewAsync(leaseId, owner1, TestToken));
-		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		await Leases.AcquireAsync(leaseId, owner2, TestToken);
 		Assert.Null(await Leases.TryRenewAsync(leaseId, owner1, TestToken));
 	}
 
@@ -125,8 +130,8 @@ partial class RaftKontrollerTests {
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 		byte[] metadata = [1];
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
-		var (info, _, revision) = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
+		await Leases.AddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken);
+		var (info, _, revision) = await Leases.AcquireAsync(leaseId, owner1, TestToken);
 		var version = info.Version;
 
 		// the updates take longer than TTL in total, but none of them extends the lease
@@ -139,7 +144,7 @@ partial class RaftKontrollerTests {
 
 		// the expired lease cannot be updated, and it can be taken over
 		Assert.Null(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, revision, metadata, TestToken));
-		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		var acquired = await Leases.AcquireAsync(leaseId, owner2, TestToken);
 		Assert.Equal(metadata, acquired.Metadata.ToArray());
 	}
 
@@ -148,16 +153,16 @@ partial class RaftKontrollerTests {
 		const string leaseId = "lease";
 		var owner = Guid.NewGuid();
 
-		var incarnation1 = Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
-		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
+		var incarnation1 = await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
+		await Leases.AcquireAsync(leaseId, owner, TestToken);
 		Assert.False(await Leases.RemoveAsync(leaseId, incarnation1 + 1L, TestToken));
 		Assert.True(await Leases.RemoveAsync(leaseId, incarnation1, TestToken));
 
 		// the repeated deletion of the first incarnation cannot delete the re-created lease
-		var incarnation2 = Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
+		var incarnation2 = await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
 		Assert.True(incarnation2 > incarnation1);
 		Assert.False(await Leases.RemoveAsync(leaseId, incarnation1, TestToken));
-		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken));
+		await Leases.AcquireAsync(leaseId, owner, TestToken);
 
 		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Leases.RemoveAsync(leaseId, -1L, TestToken).AsTask());
 		Assert.True(await Leases.RemoveAsync(leaseId, incarnation2, TestToken));
@@ -168,14 +173,14 @@ partial class RaftKontrollerTests {
 		const string leaseId = "lease";
 		var owner = Guid.NewGuid();
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
-		var version1 = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken)).LeaseInfo.Version;
+		await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
+		var version1 = (await Leases.AcquireAsync(leaseId, owner, TestToken)).LeaseInfo.Version;
 		Assert.Null(await Leases.TryReleaseAsync(leaseId, owner, version1 + 1L, TestToken));
 		Assert.Null(await Leases.TryReleaseAsync(leaseId, owner, version1 - 1L, TestToken));
 		Assert.Equal(version1 + 1L, await Leases.TryReleaseAsync(leaseId, owner, version1, TestToken));
 
 		// the repeated release of the first epoch cannot release the lease acquired again by the same owner
-		var version2 = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner, TestToken)).LeaseInfo.Version;
+		var version2 = (await Leases.AcquireAsync(leaseId, owner, TestToken)).LeaseInfo.Version;
 		Assert.Null(await Leases.TryReleaseAsync(leaseId, owner, version1, TestToken));
 		Assert.Equal(version2, Assert.NotNull(await Leases.TryRenewAsync(leaseId, owner, TestToken)).Version);
 
@@ -190,8 +195,8 @@ partial class RaftKontrollerTests {
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 		byte[] metadata1 = [1], metadata2 = [2];
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken));
-		var (info, _, revision) = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
+		await Leases.AddAsync(leaseId, TimeSpan.FromMinutes(1), ReadOnlyMemory<byte>.Empty, TestToken);
+		var (info, _, revision) = await Leases.AcquireAsync(leaseId, owner1, TestToken);
 		var version = info.Version;
 
 		var revision1 = Assert.NotNull(await Leases.TryUpdateMetadataAsync(leaseId, owner1, version, revision, metadata1, TestToken));
@@ -210,7 +215,7 @@ partial class RaftKontrollerTests {
 
 		// the next owner observes the newest metadata
 		Assert.NotNull(await Leases.TryReleaseAsync(leaseId, owner1, version, TestToken));
-		var acquired = Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		var acquired = await Leases.AcquireAsync(leaseId, owner2, TestToken);
 		Assert.Equal(metadata2, acquired.Metadata.ToArray());
 		Assert.Equal(revision2, acquired.MetadataRevision);
 	}
@@ -221,8 +226,8 @@ partial class RaftKontrollerTests {
 		var ttl = TimeSpan.FromMilliseconds(500);
 		Guid owner1 = Guid.NewGuid(), owner2 = Guid.NewGuid();
 
-		Assert.NotNull(await Leases.TryAddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken));
-		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner1, TestToken));
+		await Leases.AddAsync(leaseId, ttl, ReadOnlyMemory<byte>.Empty, TestToken);
+		await Leases.AcquireAsync(leaseId, owner1, TestToken);
 
 		// restart the node, so it becomes the leader in the new term
 		await _kontroller.StopAsync(TestToken);
@@ -234,12 +239,12 @@ partial class RaftKontrollerTests {
 		// The held lease is observed on the leadership, so it can be taken over after TTL without prior access.
 		// Otherwise, the first access starts the tracking, and the lease cannot be acquired.
 		await Task.Delay(ttl * 2, TestToken);
-		Assert.NotNull(await Leases.TryAcquireAsync(leaseId, owner2, TestToken));
+		await Leases.AcquireAsync(leaseId, owner2, TestToken);
 	}
 
 	[Fact]
 	public async Task InvalidTimeToLive() {
 		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
-			await Leases.TryAddAsync("lease", TimeSpan.Zero, ReadOnlyMemory<byte>.Empty, TestToken));
+			await Leases.AddAsync("lease", TimeSpan.Zero, ReadOnlyMemory<byte>.Empty, TestToken));
 	}
 }

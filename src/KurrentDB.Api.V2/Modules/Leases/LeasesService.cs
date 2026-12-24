@@ -40,9 +40,11 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	public override async Task<CreateLeaseResponse> Create(CreateLeaseRequest request, ServerCallContext context) {
 		await PrepareAsync(request, CreateLeaseValidator.Instance, CreateOperation, context);
 
-		long? incarnation;
+		long incarnation;
 		try {
-			incarnation = await _leases.TryAddAsync(request.Name, request.TimeToLive.ToTimeSpan(), request.Metadata.Memory, context.CancellationToken);
+			incarnation = await _leases.AddAsync(request.Name, request.TimeToLive.ToTimeSpan(), request.Metadata.Memory, context.CancellationToken);
+		} catch (LeaseAlreadyExistsException e) {
+			throw ApiErrors.LeaseAlreadyExists(request.Name, e.Incarnation);
 		} catch (ArgumentException e) {
 			// The provider rejects the metadata that exceeds its size limit,
 			// or the time-to-live that is less than the minimum allowed value
@@ -51,9 +53,7 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 				e.Message);
 		}
 
-		return incarnation is { } value
-			? new() { Incarnation = value }
-			: throw ApiErrors.LeaseAlreadyExists(request.Name);
+		return new() { Incarnation = incarnation };
 	}
 
 	public override async Task<DeleteLeaseResponse> Delete(DeleteLeaseRequest request, ServerCallContext context) {
@@ -67,22 +67,26 @@ public class LeasesService(IAuthorizationProvider authz, DatabaseManager? manage
 	public override async Task<AcquireLeaseResponse> Acquire(AcquireLeaseRequest request, ServerCallContext context) {
 		await PrepareAsync(request, AcquireLeaseValidator.Instance, AcquireOperation, context);
 
-		LeaseInfoWithMetadata? result;
+		LeaseInfoWithMetadata acquired;
 		try {
-			result = await _leases.TryAcquireAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken);
+			acquired = await _leases.AcquireAsync(request.Name, Guid.Parse(request.OwnerId), context.CancellationToken);
 		} catch (LeaseNotFoundException) {
 			// The client cannot acquire the absent lease by retrying, unlike the lease held by another owner
 			throw ApiErrors.LeaseNotFound(request.Name);
+		} catch (LeaseUnavailableException e) {
+			throw ApiErrors.LeaseUnavailable(request.Name, GetRetryAfter(e.TimeToLive));
 		}
 
-		return result is { } acquired
-			? new() {
-				Lease = ToLeaseInfo(acquired.LeaseInfo),
-				Metadata = UnsafeByteOperations.UnsafeWrap(acquired.Metadata),
-				MetadataRevision = acquired.MetadataRevision,
-			}
-			: throw ApiErrors.LeaseUnavailable(request.Name);
+		return new() {
+			Lease = ToLeaseInfo(acquired.LeaseInfo),
+			Metadata = UnsafeByteOperations.UnsafeWrap(acquired.Metadata),
+			MetadataRevision = acquired.MetadataRevision,
+		};
 	}
+
+	// The random delay in (0, TTL / 2] spreads the retries of the competing clients
+	internal static TimeSpan GetRetryAfter(TimeSpan timeToLive)
+		=> TimeSpan.FromTicks(Random.Shared.NextInt64(1L, long.Max(timeToLive.Ticks / 2L, 1L) + 1L));
 
 	public override async Task<RenewLeaseResponse> Renew(RenewLeaseRequest request, ServerCallContext context) {
 		await PrepareAsync(request, RenewLeaseValidator.Instance, AcquireOperation, context);

@@ -4,7 +4,9 @@
 namespace KurrentDB.KontrolPlane.Transport.Grpc;
 
 partial class AcquireLeaseResponse : IRedirectableResponse {
-	public LeaseInfoWithMetadata? ToEntity() => Lease?.ToEntity() is { } leaseInfo
+	public LeaseInfoWithMetadata ToEntity(string leaseId) => Lease?.ToEntity() is { } leaseInfo
 		? new(leaseInfo, Metadata.Memory, MetadataRevision)
-		: null;
+		: throw (LeaseNotFound
+			? new LeaseNotFoundException(leaseId)
+			: new LeaseUnavailableException(leaseId, TimeSpan.FromTicks(TimeToLive)));
 }

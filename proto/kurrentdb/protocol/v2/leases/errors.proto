@@ -8,6 +8,7 @@ package kurrentdb.protocol.v2.leases.errors;
 
 option csharp_namespace = "KurrentDB.Protocol.V2.Leases.Errors";
 
+import "google/protobuf/duration.proto";
 import "kurrent/rpc/rpc.proto";
 
 // Error codes specific to the Leases API.
@@ -69,7 +70,7 @@ enum LeasesError {
   // - The lease doesn't exist
   // - The lease has been changed concurrently
   //
-  // Client action: Retry the acquisition later. Verify the lease exists if the error persists.
+  // Client action: Retry the acquisition after the delay suggested by retry_after.
   LEASES_ERROR_LEASE_UNAVAILABLE = 4 [(kurrent.rpc.error) = {
     status_code: FAILED_PRECONDITION,
     has_details: true,
@@ -98,6 +99,11 @@ message LeaseNotFoundErrorDetails {
 message LeaseAlreadyExistsErrorDetails {
   // The name of the lease.
   string name = 1;
+
+  // The incarnation of the existing lease at the moment of the creation attempt.
+  // It can be passed to Delete to delete this incarnation only. It identifies the existing lease, not the creator:
+  // if the response to the original Create was lost, it doesn't prove that the lease was created by that request.
+  optional int64 incarnation = 2;
 }
 
 // Details for LEASES_ERROR_LEASE_NOT_HELD errors.
@@ -113,4 +119,8 @@ message LeaseNotHeldErrorDetails {
 message LeaseUnavailableErrorDetails {
   // The name of the lease.
   string name = 1;
+
+  // The suggested delay before the next acquisition attempt. It's randomized within (0, TTL / 2],
+  // so the competing clients don't retry at the same moment.
+  google.protobuf.Duration retry_after = 2;
 }

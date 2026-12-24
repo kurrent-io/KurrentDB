@@ -33,8 +33,8 @@ public class KPlaneLeaseConsumerTests {
 		public readonly TaskCompletionSource<(long Version, long Revision)> UpdateRequest = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		public readonly TaskCompletionSource<long?> UpdateResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		public ValueTask<LeaseInfoWithMetadata?> TryAcquireAsync(string leaseId, Guid ownerId, CancellationToken token)
-			=> ValueTask.FromResult<LeaseInfoWithMetadata?>(Acquisition);
+		public ValueTask<LeaseInfoWithMetadata> AcquireAsync(string leaseId, Guid ownerId, CancellationToken token)
+			=> ValueTask.FromResult(Acquisition);
 
 		public async ValueTask<long?> TryUpdateMetadataAsync(string leaseId, Guid ownerId, long version, long expectedRevision,
 			ReadOnlyMemory<byte> metadata, CancellationToken token) {
@@ -45,7 +45,7 @@ public class KPlaneLeaseConsumerTests {
 		public ValueTask<long?> TryReleaseAsync(string leaseId, Guid ownerId, long version, CancellationToken token)
 			=> ValueTask.FromResult<long?>(version + 1L);
 
-		public ValueTask<long?> TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token)
+		public ValueTask<long> AddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token)
 			=> throw new NotSupportedException();
 
 		public ValueTask<bool> RemoveAsync(string leaseId, long? incarnation, CancellationToken token)

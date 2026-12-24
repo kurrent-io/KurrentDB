@@ -12,11 +12,13 @@ partial class GrpcKontrollerServer {
 	public override async Task<AddLeaseResponse> AddLease(AddLeaseRequest request, ServerCallContext context) {
 		var response = new AddLeaseResponse { KontrollerLeader = ByteString.Empty };
 		try {
-			if (await Leases.TryAddAsync(request.LeaseId,
-				    TimeSpan.FromTicks(request.TimeToLive),
-				    request.Metadata.Memory,
-				    context.CancellationToken) is { } incarnation)
-				response.Incarnation = incarnation;
+			response.Incarnation = await Leases.AddAsync(request.LeaseId,
+				TimeSpan.FromTicks(request.TimeToLive),
+				request.Metadata.Memory,
+				context.CancellationToken);
+		} catch (LeaseAlreadyExistsException e) {
+			response.Incarnation = e.Incarnation;
+			response.LeaseExists = true;
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader
 			response.ClearIncarnation();
@@ -48,13 +50,14 @@ partial class GrpcKontrollerServer {
 	public override async Task<AcquireLeaseResponse> AcquireLease(AcquireLeaseRequest request, ServerCallContext context) {
 		var response = new AcquireLeaseResponse { KontrollerLeader = ByteString.Empty, Metadata = ByteString.Empty };
 		try {
-			if (await Leases.TryAcquireAsync(request.LeaseId, request.OwnerId.ToGuid(), context.CancellationToken) is { } result) {
-				response.Lease = new(result.LeaseInfo);
-				response.Metadata = ByteString.CopyFrom(result.Metadata.Span);
-				response.MetadataRevision = result.MetadataRevision;
-			}
+			var result = await Leases.AcquireAsync(request.LeaseId, request.OwnerId.ToGuid(), context.CancellationToken);
+			response.Lease = new(result.LeaseInfo);
+			response.Metadata = ByteString.CopyFrom(result.Metadata.Span);
+			response.MetadataRevision = result.MetadataRevision;
 		} catch (LeaseNotFoundException) {
 			response.LeaseNotFound = true;
+		} catch (LeaseUnavailableException e) {
+			response.TimeToLive = e.TimeToLive.Ticks;
 		} catch (LeadershipRequiredException) {
 			// the current node is not a leader
 			response.KontrollerLeader = await GetLeaderAsync(context);

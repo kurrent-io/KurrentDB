@@ -27,7 +27,7 @@ partial class RaftKontroller : ILeaseManager {
 
 	ILeaseManager IKontroller.LeaseManager => this;
 
-	async ValueTask<long?> ILeaseProvider.TryAddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token) {
+	async ValueTask<long> ILeaseProvider.AddAsync(string leaseId, TimeSpan timeToLive, ReadOnlyMemory<byte> metadata, CancellationToken token) {
 		ArgumentNullException.ThrowIfNull(leaseId);
 		ArgumentOutOfRangeException.ThrowIfGreaterThan(leaseId.Length, ILeaseProvider.MaxLeaseIdLength, nameof(leaseId));
 		Timeout.Validate(timeToLive);
@@ -38,7 +38,8 @@ partial class RaftKontroller : ILeaseManager {
 
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
-			return await _raft.CreateLeaseAsync(leaseId, timeToLive, metadata, tokenSource.Token);
+			var (incarnation, created) = await _raft.CreateLeaseAsync(leaseId, timeToLive, metadata, tokenSource.Token);
+			return created ? incarnation : throw new LeaseAlreadyExistsException(leaseId, incarnation);
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
 		} catch (OperationCanceledException e) when (e.CausedBy(tokenSource, _lifecycleToken)) {
@@ -79,7 +80,7 @@ partial class RaftKontroller : ILeaseManager {
 	}
 
 	// Returns default value if the lease is taken by another owner, or throws LeaseNotFoundException if the lease doesn't exist
-	async ValueTask<LeaseInfoWithMetadata?> ILeaseProvider.TryAcquireAsync(string leaseId, Guid ownerId, CancellationToken token) {
+	async ValueTask<LeaseInfoWithMetadata> ILeaseProvider.AcquireAsync(string leaseId, Guid ownerId, CancellationToken token) {
 		var tokenSource = _multiplexer.Combine(token, _lifecycleToken);
 		try {
 			// The observed metadata can be stale, see RaftLeaseProvider.TryReadMetadataAsync. If the lease has been changed
@@ -93,10 +94,11 @@ partial class RaftKontroller : ILeaseManager {
 				return new(info, metadata, revision);
 
 			// The acquisition of the lease held by another owner can be retried later, while the absent lease cannot be acquired.
-			// The lease provider doesn't distinguish these cases, so the existence is checked after the failure
-			return await _leases.ExistsAsync(leaseId, tokenSource.Token)
-				? null
-				: throw new LeaseNotFoundException(leaseId);
+			// The lease provider doesn't distinguish these cases, so the existence is checked after the failure.
+			// The time-to-live allows the caller to choose the delay before the next attempt
+			throw await _leases.TryGetTimeToLiveAsync(leaseId, tokenSource.Token) is { } timeToLive
+				? new LeaseUnavailableException(leaseId, timeToLive)
+				: new LeaseNotFoundException(leaseId);
 		} catch (NotLeaderException e) {
 			throw new LeadershipRequiredException(e);
 		} catch (OperationCanceledException e) when (e.CausedBy(tokenSource, _lifecycleToken)) {

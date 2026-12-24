@@ -6,6 +6,7 @@ using Google.Protobuf.WellKnownTypes;
 using Google.Rpc;
 using Grpc.Core;
 using KurrentDB.Protocol.V2.Leases;
+using KurrentDB.Protocol.V2.Leases.Errors;
 
 namespace KurrentDB.Api.Tests.Modules.Leases;
 
@@ -101,10 +102,16 @@ public class LeasesServiceTests {
 	[Test]
 	public async ValueTask create_fails_when_lease_already_exists(CancellationToken ct) {
 		var name = NewLeaseName();
-		await LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct);
+		var created = await LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct);
 
-		await AssertError(StatusCode.AlreadyExists,
-			() => LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct).ResponseAsync);
+		var ex = await Assert.That(() => LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct).ResponseAsync)
+			.Throws<RpcException>();
+		await Assert.That(ex!.Status.StatusCode).IsEqualTo(StatusCode.AlreadyExists);
+
+		// the existing incarnation allows the client to delete the lease it has found
+		var details = ex.GetRpcStatus()?.GetDetail<LeaseAlreadyExistsErrorDetails>();
+		await Assert.That(details).IsNotNull();
+		await Assert.That(details!.Incarnation).IsEqualTo(created.Incarnation);
 	}
 
 	[Test]
@@ -163,6 +170,24 @@ public class LeasesServiceTests {
 	public async ValueTask delete_fails_when_incarnation_is_negative(CancellationToken ct) =>
 		await AssertError(StatusCode.InvalidArgument,
 			() => LeasesClient.DeleteAsync(new() { Name = NewLeaseName(), Incarnation = -1L }, cancellationToken: ct).ResponseAsync);
+
+	[Test]
+	public async ValueTask acquire_suggests_retry_delay_when_lease_is_held(CancellationToken ct) {
+		var name = NewLeaseName();
+		await LeasesClient.CreateAsync(new() { Name = name, TimeToLive = TimeToLive }, cancellationToken: ct);
+		await LeasesClient.AcquireAsync(new() { Name = name, OwnerId = NewOwnerId() }, cancellationToken: ct);
+
+		var ex = await Assert.That(() => LeasesClient.AcquireAsync(new() { Name = name, OwnerId = NewOwnerId() }, cancellationToken: ct).ResponseAsync)
+			.Throws<RpcException>();
+		await Assert.That(ex!.Status.StatusCode).IsEqualTo(StatusCode.FailedPrecondition);
+
+		// the delay is randomized within (0, TTL / 2]
+		var details = ex.GetRpcStatus()?.GetDetail<LeaseUnavailableErrorDetails>();
+		await Assert.That(details).IsNotNull();
+		var retryAfter = details!.RetryAfter.ToTimeSpan();
+		await Assert.That(retryAfter).IsGreaterThan(TimeSpan.Zero);
+		await Assert.That(retryAfter).IsLessThanOrEqualTo(TimeToLive.ToTimeSpan() / 2);
+	}
 
 	[Test]
 	public async ValueTask acquire_fails_when_lease_not_found(CancellationToken ct) =>

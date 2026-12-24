@@ -11,7 +11,7 @@ namespace KurrentDB.KontrolPlane;
 /// Represents the consumer of the distributed lease managed by the Kontrol Plane.
 /// </summary>
 /// <remarks>
-/// The lease must be created by <see cref="ILeaseProvider.TryAddAsync"/> before it can be acquired.
+/// The lease must be created by <see cref="ILeaseProvider.AddAsync"/> before it can be acquired.
 /// Every instance of the consumer represents a unique owner of the lease.
 /// </remarks>
 public sealed class KPlaneLeaseConsumer : LeaseConsumer {
@@ -105,8 +105,12 @@ public sealed class KPlaneLeaseConsumer : LeaseConsumer {
 
 	/// <inheritdoc/>
 	protected override async ValueTask<AcquisitionResult?> TryAcquireCoreAsync(CancellationToken token = default) {
-		if (await _client.TryAcquireAsync(LeaseId, OwnerId, token) is not { } result)
+		LeaseInfoWithMetadata result;
+		try {
+			result = await _client.AcquireAsync(LeaseId, OwnerId, token);
+		} catch (LeaseUnavailableException) {
 			return null;
+		}
 
 		_metadata.Value = new(result.Metadata, result.MetadataRevision, result.LeaseInfo.Version);
 		return ToAcquisitionResult(result.LeaseInfo);

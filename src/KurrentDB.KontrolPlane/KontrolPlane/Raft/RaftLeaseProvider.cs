@@ -60,8 +60,9 @@ internal sealed class RaftLeaseProvider(ClusterStateMachine state, IRaftCluster 
 			? (lease.Metadata, lease.MetadataRevision)
 			: null;
 
-	internal async ValueTask<bool> ExistsAsync(string leaseId, CancellationToken token)
-		=> await ReadLeaseAsync(leaseId, token) is not null;
+	// Returns the time-to-live of the lease; or null if the lease doesn't exist
+	internal async ValueTask<TimeSpan?> TryGetTimeToLiveAsync(string leaseId, CancellationToken token)
+		=> (await ReadLeaseAsync(leaseId, token))?.TimeToLive;
 
 	// Drops the tracking information of the deleted lease, unless the lease has been created again
 	internal ValueTask<bool> DropAsync(string leaseId, CancellationToken token)
