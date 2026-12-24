@@ -68,6 +68,116 @@ public class GrpcKontrolPlaneClientTests {
 		Assert.Equal(1, nodeB.Service.AnnounceDatabaseNodeCallCount);
 	}
 
+	[Fact]
+	public async Task TryAcquireLeaseAsync_switches_to_the_reported_leader() {
+		await using var nodeA = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+		await using var nodeB = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2114));
+
+		// nodeA is not the leader anymore, it redirects the caller to nodeB
+		nodeA.Service.AcquireLeaseResponse = new() { KontrollerLeader = nodeB.Address.ToByteString() };
+
+		// nodeB is the leader and grants the lease
+		nodeB.Service.AcquireLeaseResponse = new() { Lease = new() { Version = 42L, RemainingTime = TimeSpan.FromSeconds(10).Ticks } };
+
+		using var client = CreateClient(seed: nodeA.Address, nodeA, nodeB);
+
+		var result = await client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken);
+
+		Assert.Equal(42L, result.LeaseInfo.Version);
+		Assert.Equal(1, nodeA.Service.AcquireLeaseCallCount);
+		Assert.Equal(1, nodeB.Service.AcquireLeaseCallCount);
+	}
+
+	[Fact]
+	public async Task TryAcquireLeaseAsync_reports_absent_lease() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+
+		node.Service.AcquireLeaseResponse = new() { LeaseNotFound = true };
+
+		using var client = CreateClient(seed: node.Address, node);
+
+		var e = await Assert.ThrowsAsync<LeaseNotFoundException>(
+			() => client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+		Assert.Equal("lease", e.LeaseId);
+	}
+
+	[Fact]
+	public async Task AcquireLeaseAsync_reports_unavailable_lease() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+
+		node.Service.AcquireLeaseResponse = new() { TimeToLive = TimeSpan.FromSeconds(10).Ticks };
+
+		using var client = CreateClient(seed: node.Address, node);
+
+		var e = await Assert.ThrowsAsync<LeaseUnavailableException>(
+			() => client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+		Assert.Equal("lease", e.LeaseId);
+		Assert.Equal(TimeSpan.FromSeconds(10), e.TimeToLive);
+	}
+
+	[Fact]
+	public async Task AddLeaseAsync_reports_existing_lease() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+
+		node.Service.AddLeaseResponse = new() { Incarnation = 42L, LeaseExists = true };
+
+		using var client = CreateClient(seed: node.Address, node);
+
+		var e = await Assert.ThrowsAsync<LeaseAlreadyExistsException>(
+			() => client.LeaseProvider.AddAsync("lease", TimeSpan.FromSeconds(10), ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
+		Assert.Equal("lease", e.LeaseId);
+		Assert.Equal(42L, e.Incarnation);
+	}
+
+	[Fact]
+	public async Task LeaseProvider_throws_after_disposal() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+
+		node.Service.AcquireLeaseResponse = new() { Lease = new() { Version = 42L, RemainingTime = TimeSpan.FromSeconds(10).Ticks } };
+
+		var client = CreateClient(seed: node.Address, node);
+
+		// the channel to the node is cached by the first call, and released on disposal
+		await client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken);
+		client.Dispose();
+
+		await Assert.ThrowsAsync<ObjectDisposedException>(
+			() => client.LeaseProvider.AcquireAsync("lease", Guid.NewGuid(), TestToken).AsTask());
+	}
+
+	[Fact]
+	public async Task LeaseProvider_rejects_too_long_lease_id() {
+		await using var node = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+		using var client = CreateClient(seed: node.Address, node);
+
+		var leaseId = new string('a', ILeaseProvider.MaxLeaseIdLength + 1);
+		var e = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+			() => client.LeaseProvider.AddAsync(leaseId, TimeSpan.FromSeconds(10), ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
+		Assert.Equal("leaseId", e.ParamName);
+
+		e = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+			() => client.LeaseProvider.TryUpdateMetadataAsync(leaseId, Guid.NewGuid(), 0L, 0L, ReadOnlyMemory<byte>.Empty, TestToken).AsTask());
+		Assert.Equal("leaseId", e.ParamName);
+	}
+
+	[Fact]
+	public async Task TryAddLeaseAsync_does_not_retry_oversized_request() {
+		await using var nodeA = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2113));
+		await using var nodeB = await KontrollerNode.StartAsync(new IPEndPoint(IPAddress.Loopback, 2114));
+
+		using var client = CreateClient(seed: nodeA.Address, nodeA, nodeB);
+
+		// the metadata exceeds the default gRPC receive limit (4 MiB) of the node
+		var metadata = new byte[5 * 1024 * 1024];
+		var e = await Assert.ThrowsAsync<ArgumentException>(
+			() => client.LeaseProvider.AddAsync("lease", TimeSpan.FromSeconds(10), metadata, TestToken).AsTask());
+		Assert.Equal("metadata", e.ParamName);
+
+		e = await Assert.ThrowsAsync<ArgumentException>(
+			() => client.LeaseProvider.TryUpdateMetadataAsync("lease", Guid.NewGuid(), 0L, 0L, metadata, TestToken).AsTask());
+		Assert.Equal("metadata", e.ParamName);
+	}
+
 	private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
 	private static GrpcKontrolPlaneClient CreateClient(EndPoint seed, params IEnumerable<KontrollerNode> nodes) =>
@@ -83,6 +193,17 @@ public class GrpcKontrolPlaneClientTests {
 
 		public int RenewLeaderAppointmentCallCount;
 		public int AnnounceDatabaseNodeCallCount;
+		public AcquireLeaseResponse AcquireLeaseResponse = new();
+		public int AcquireLeaseCallCount;
+		public AddLeaseResponse AddLeaseResponse = new();
+
+		public override Task<AddLeaseResponse> AddLease(AddLeaseRequest request, ServerCallContext context)
+			=> Task.FromResult(AddLeaseResponse);
+
+		public override Task<AcquireLeaseResponse> AcquireLease(AcquireLeaseRequest request, ServerCallContext context) {
+			Interlocked.Increment(ref AcquireLeaseCallCount);
+			return Task.FromResult(AcquireLeaseResponse);
+		}
 
 		public override Task<RenewLeaderAppointmentResponse> RenewLeaderAppointment(RenewLeaderAppointmentRequest request, ServerCallContext context) {
 			Interlocked.Increment(ref RenewLeaderAppointmentCallCount);

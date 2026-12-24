@@ -165,6 +165,14 @@ public static class Operations {
 		public static readonly OperationDefinition Read = new(Resource, "read");
 	}
 
+	public static class Leases {
+		const string Resource = "leases";
+
+		public static readonly OperationDefinition Create = new(Resource, "create");
+		public static readonly OperationDefinition Delete = new(Resource, "delete");
+		public static readonly OperationDefinition Acquire = new(Resource, "acquire");
+	}
+
 	public static class Kontext {
 		public static class Workspaces {
 			const string Resource = "kontext/workspaces";

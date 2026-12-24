@@ -186,6 +186,8 @@ public class DatabaseManagerTests {
 	// immediately returns the first known version of the cluster and then keeps yielding every
 	// subsequent version without ever completing the enumeration.
 	private sealed class StubKontrolPlane(DatabaseCluster initialCluster) : IKontrolPlane {
+		public ILeaseProvider LeaseProvider => throw new NotSupportedException();
+
 		private readonly Channel<DatabaseCluster> _updates = Channel.CreateUnbounded<DatabaseCluster>();
 
 		public int ResignLeaderCallCount;

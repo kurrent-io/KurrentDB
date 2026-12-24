@@ -63,6 +63,11 @@
 		<PackageReference Include="Microsoft.Testing.Platform" />
 		<PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
 		<PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+		<!--
+			Microsoft.Testing.Extensions.CodeCoverage references the vulnerable System.Text.Json (GHSA-mr7c-36pq-2g89, GHSA-jhxf-6qff-p2jg).
+			The SDK prunes it on net10.0, but the restore without pruning resolves it, so the patched version is referenced explicitly.
+		-->
+		<PackageReference Include="System.Text.Json" NoWarn="NU1510" />
 		<PackageReference Include="Microsoft.Testing.Extensions.CrashDump" />
 		<PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
 		<PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />

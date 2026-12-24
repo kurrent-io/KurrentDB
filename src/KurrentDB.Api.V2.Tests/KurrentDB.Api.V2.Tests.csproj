@@ -36,5 +36,8 @@
 
   <ItemGroup>
     <None Remove="KurrentDB.Api.V2.Tests.csproj.DotSettings" />
+    <None Update="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 </Project>

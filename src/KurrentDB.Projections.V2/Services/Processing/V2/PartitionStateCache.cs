@@ -16,7 +16,6 @@ using System.Threading.Tasks;
 using DotNext.Diagnostics.Metrics;
 using DotNext.Runtime.Caching;
 using DotNext.Runtime.InteropServices;
-using DotNext.Threading;
 using Serilog;
 using Serilog.Events;
 
@@ -58,7 +57,7 @@ public sealed class PartitionStateCache : IAsyncDisposable {
 			instrument.Meter.Name is "DotNext.Runtime.Caching.RandomAccessCache.Unmanaged" && instrument.Name is "entries-count";
 	}
 
-	public long Evictions => Atomic.Read(ref _evictions);
+	public long Evictions => Volatile.Read(ref _evictions);
 
 	// Allocated entries, including evicted or replaced ones that are still waiting to be released
 	public long Count => _entries.Value;

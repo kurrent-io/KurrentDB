@@ -9,6 +9,15 @@ service Kontroller
   rpc RenewLeaderAppointment(RenewLeaderAppointmentRequest) returns (RenewLeaderAppointmentResponse);
   rpc AnnounceDatabaseNode(AnnouncementRequest) returns (stream AnnouncementResponse);
   rpc ResignLeader(ResignRequest) returns (ResignResponse);
+
+  // Distributed leases. All the methods must be called on the Kontrol Plane leader. Otherwise, the response
+  // contains the address of the leader in kontrollerLeader field, and the caller should retry the request on it.
+  rpc AddLease(AddLeaseRequest) returns (AddLeaseResponse);
+  rpc RemoveLease(RemoveLeaseRequest) returns (RemoveLeaseResponse);
+  rpc AcquireLease(AcquireLeaseRequest) returns (AcquireLeaseResponse);
+  rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
+  rpc UpdateLeaseMetadata(UpdateLeaseMetadataRequest) returns (UpdateLeaseMetadataResponse);
+  rpc ReleaseLease(ReleaseLeaseRequest) returns (ReleaseLeaseResponse);
 }
 
 message RenewLeaderAppointmentRequest
@@ -75,5 +84,122 @@ message ResignRequest
 message ResignResponse
 {
   bool successful = 1;
+  bytes kontrollerLeader = 2;
+}
+
+message LeaseInfo
+{
+  // The version of the lease that can be used as a fencing token
+  int64 version = 1;
+
+  // The remaining time-to-live of the lease, in ticks. The caller should measure it from the moment
+  // it has sent the request
+  int64 remainingTime = 2;
+}
+
+message AddLeaseRequest
+{
+  string leaseId = 1;
+  int64 timeToLive = 2; // in ticks
+  bytes metadata = 3;
+}
+
+message AddLeaseResponse
+{
+  // The incarnation of the created lease, or of the existing one if leaseExists is true. Absent if the current node is not the leader
+  optional int64 incarnation = 1;
+  bytes kontrollerLeader = 2;
+
+  // True if the lease is not created because it already exists
+  bool leaseExists = 3;
+}
+
+message RemoveLeaseRequest
+{
+  string leaseId = 1;
+
+  // The expected incarnation of the lease. If absent, the lease is deleted regardless of its incarnation
+  optional int64 incarnation = 2;
+}
+
+message RemoveLeaseResponse
+{
+  // false if the lease doesn't exist, or the current node is not the leader
+  bool success = 1;
+  bytes kontrollerLeader = 2;
+}
+
+message AcquireLeaseRequest
+{
+  string leaseId = 1;
+  bytes ownerId = 2;
+}
+
+message AcquireLeaseResponse
+{
+  // Absent if the lease is not acquired, or the current node is not the leader
+  optional LeaseInfo lease = 1;
+  bytes metadata = 2;
+  bytes kontrollerLeader = 3;
+
+  // The revision of the metadata, expected by the next metadata update
+  int64 metadataRevision = 4;
+
+  // True if the lease is not acquired because it doesn't exist
+  bool leaseNotFound = 5;
+
+  // The time-to-live of the lease that is not acquired because it's held by another owner,
+  // or it has been changed concurrently, in ticks. Absent otherwise
+  optional int64 timeToLive = 6;
+}
+
+message RenewLeaseRequest
+{
+  string leaseId = 1;
+  bytes ownerId = 2;
+}
+
+message RenewLeaseResponse
+{
+  // Absent if the lease is not renewed, or the current node is not the leader
+  LeaseInfo lease = 1;
+  bytes kontrollerLeader = 2;
+}
+
+message UpdateLeaseMetadataRequest
+{
+  string leaseId = 1;
+  bytes ownerId = 2;
+
+  // The version of the lease held by the owner. The version is not changed by the update
+  int64 version = 3;
+  bytes metadata = 4;
+
+  // The metadata revision obtained on the acquisition, or returned by the last successful update
+  int64 expectedMetadataRevision = 5;
+}
+
+message UpdateLeaseMetadataResponse
+{
+  // The new metadata revision. Absent if the lease is not held by the owner at the specified version, it's expired,
+  // the metadata revision doesn't match the expected one, or the current node is not the leader
+  optional int64 metadataRevision = 1;
+  bytes kontrollerLeader = 2;
+}
+
+message ReleaseLeaseRequest
+{
+  string leaseId = 1;
+  bytes ownerId = 2;
+
+  // The version of the lease held by the owner. Only that ownership epoch is released
+  int64 version = 3;
+}
+
+message ReleaseLeaseResponse
+{
+  // The version of the released lease; or absent if the lease is not held by the owner at the specified version,
+  // or the current node is not the leader
+  optional int64 version = 1;
   bytes kontrollerLeader = 2;
 }

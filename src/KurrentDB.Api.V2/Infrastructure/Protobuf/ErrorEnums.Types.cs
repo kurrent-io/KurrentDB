@@ -4,6 +4,7 @@
 using Google.Protobuf.Reflection;
 using Kurrent.Rpc;
 using KurrentDB.Protocol.V2.Indexes.Errors;
+using KurrentDB.Protocol.V2.Leases.Errors;
 using KurrentDB.Protocol.V2.Streams.Errors;
 
 namespace KurrentDB.Api.Infrastructure.Protobuf;
@@ -11,6 +12,7 @@ namespace KurrentDB.Api.Infrastructure.Protobuf;
 partial struct ErrorEnums
 	: IErrorEnum<ServerError>,
 		IErrorEnum<IndexesError>,
+		IErrorEnum<LeasesError>,
 		IErrorEnum<StreamsError> {
 	static EnumDescriptor IErrorEnum<ServerError>.Descriptor
 		=> Kurrent.Rpc.ErrorsReflection.Descriptor.FindTypeByName<EnumDescriptor>(nameof(ServerError));
@@ -31,6 +33,19 @@ partial struct ErrorEnums
 			IndexesError.IndexNotFound => typeof(IndexNotFoundErrorDetails),
 			IndexesError.IndexAlreadyExists => typeof(IndexAlreadyExistsErrorDetails),
 			IndexesError.IndexesNotReady => typeof(IndexesNotReadyErrorDetails),
+			_ => null,
+		};
+
+	static EnumDescriptor IErrorEnum<LeasesError>.Descriptor
+		=> Protocol.V2.Leases.Errors.ErrorsReflection.Descriptor.FindTypeByName<EnumDescriptor>(
+			nameof(LeasesError));
+
+	static Type? IErrorEnum<LeasesError>.GetDetailsType(LeasesError value)
+		=> value switch {
+			LeasesError.LeaseNotFound => typeof(LeaseNotFoundErrorDetails),
+			LeasesError.LeaseAlreadyExists => typeof(LeaseAlreadyExistsErrorDetails),
+			LeasesError.LeaseNotHeld => typeof(LeaseNotHeldErrorDetails),
+			LeasesError.LeaseUnavailable => typeof(LeaseUnavailableErrorDetails),
 			_ => null,
 		};
 

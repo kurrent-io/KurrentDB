@@ -33,7 +33,7 @@ internal sealed partial class ClusterStateMachine : Disposable, IStateMachine, I
 		_poolCapacity = connectionPoolCapacity;
 
 		if (OperatingSystem.IsLinux()) {
-			NativeLibrary.TryGetExport(NativeLibrary.GetMainProgramHandle(), "open", out openFileFunction);
+			NativeLibrary.TryGetExport(NativeLibrary.GetMainProgramHandle(), "open", out _openFileFunction);
 		}
 	}
 

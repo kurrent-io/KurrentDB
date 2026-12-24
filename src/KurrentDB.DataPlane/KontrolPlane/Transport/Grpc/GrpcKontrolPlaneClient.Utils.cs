@@ -77,6 +77,9 @@ partial class GrpcKontrolPlaneClient {
 	private ClientCacheEntry GetOrCreateClient(EndPoint address) {
 		ClientCacheEntry? entry;
 		do {
+			// The released entries remain in the cache after disposal, so they can never be acquired again
+			ObjectDisposedException.ThrowIf(IsDisposingOrDisposed, this);
+
 			if (!_clients.TryGetValue(address, out entry)) {
 				var newEntry = CreateClient(address);
 				entry = _clients.GetOrAdd(address, newEntry);

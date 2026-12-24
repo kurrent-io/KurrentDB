@@ -27,6 +27,17 @@ partial class RaftKontroller {
 
 			// the local node is elected as Kontrol Plane leader
 			try {
+				await ObserveLeasesAsync(leadershipToken);
+			} catch (OperationCanceledException e) when (e.CancellationToken == leadershipToken) {
+				_logger.Information("Kontroller lost its leadership");
+				continue;
+			} catch (Exception e) {
+				// not critical: the lease that is not observed here starts its TTL tracking on the first access
+				_logger.Warning(e, "KPlane leader failed to observe the leases");
+			}
+
+			// ProcessAppointmentsAsync spins in a loop until the leadership is lost
+			try {
 				await ProcessAppointmentsAsync(leadershipToken);
 			} catch (OperationCanceledException e) when (e.CancellationToken == leadershipToken) {
 				// the local node is not a leader anymore
